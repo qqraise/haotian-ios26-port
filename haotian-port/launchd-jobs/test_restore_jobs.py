@@ -146,6 +146,70 @@ class RestoreTest(unittest.TestCase):
             restore_jobs.restore(self.root / "tree", self.stock, self.root / "empty")
         self.assertEqual(before, (self.root / "tree/xpc/launchd.plist").read_bytes())
 
+    def sensor_fixture(self, root):
+        tree = root / "sensors-src"
+        for rel, data in (
+            ("vendor/etc/sensors/sns_reg_config", b"file=input=json.lst\n"),
+            ("odm/etc/sensors/config/json.lst", b"sm8750_default_sensors.json\n"),
+            ("odm/etc/sensors/config/sm8750_default_sensors.json", b"{}\n"),
+            ("mnt/vendor/persist/sensors/acc_caldata.txt", b"\x01\x00\x00\x00\x02\x00\x00\x00"),
+        ):
+            path = tree / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        return tree
+
+    def test_sensor_tree_validation_and_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tree = self.sensor_fixture(root)
+            files = build_ramdisk.read_sensor_files(tree)
+            self.assertEqual(len(files), 4)
+            self.assertIn("vendor/etc/sensors/sns_reg_config", files)
+            (tree / "vendor/etc/sensors/sns_reg_config").unlink()
+            with self.assertRaises(SystemExit):
+                build_ramdisk.read_sensor_files(tree)
+            # restore and add an outside file
+            (tree / "vendor/etc/sensors/sns_reg_config").write_bytes(b"file=input=json.lst\n")
+            (tree / "system").mkdir()
+            (tree / "system/evil").write_bytes(b"x")
+            with self.assertRaises(SystemExit):
+                build_ramdisk.read_sensor_files(tree)
+            (tree / "system/evil").unlink()
+            (tree / "system").rmdir()
+            (tree / "vendor/etc/sensors/link").symlink_to("/etc/passwd")
+            with self.assertRaises(SystemExit):
+                build_ramdisk.read_sensor_files(tree)
+
+    def test_whole_ramdisk_with_sensors(self):
+        if MKAPFS is None:
+            self.skipTest("no mkapfs.py given")
+        source, output = self.root / "sensors-in.apfs", self.root / "sensors-out.apfs"
+        listing = self.root / "sensors-in.tsv"
+        listing.write_text("100755\t0\t0\tsbin/init\n100640\t25\t25\tfw/gpu.bin\n")
+        subprocess.run([sys.executable, str(MKAPFS), "-z", "--plain", "fw", "-o", str(source),
+                        f"annibale={self.root / 'tree'},manifest={listing}"], check=True, stdout=subprocess.DEVNULL)
+        sensors = self.sensor_fixture(self.root)
+        subprocess.run([sys.executable, str(HERE / "build_ramdisk.py"), "--ramdisk", str(source),
+                        "--stock-cache", str(self.stock), "--features", str(self.features),
+                        "--mkapfs", str(MKAPFS), "--sensors-dir", str(sensors),
+                        "--output", str(output)], check=True, capture_output=True)
+        report = json.loads(output.with_suffix(".json").read_text())
+        self.assertEqual(len(report["sensors"]), 4)
+        self.assertFalse(report["tested_on_device"])
+        files = {path: (kind, inode) for path, kind, inode in
+                 build_ramdisk.walk(build_ramdisk.Container(str(output)).volumes()[0])}
+        for rel, data in {
+            "vendor/etc/sensors/sns_reg_config": b"file=input=json.lst\n",
+            "odm/etc/sensors/config/json.lst": b"sm8750_default_sensors.json\n",
+            "mnt/vendor/persist/sensors/acc_caldata.txt": b"\x01\x00\x00\x00\x02\x00\x00\x00",
+        }.items():
+            self.assertEqual(files[f"/fw/{rel}"][1].contents(), data)
+        skeleton = files["/etc/var.skel"][1].contents().decode()
+        self.assertIn("/private/var/annibale/vendor/etc/sensors/config", skeleton)
+        self.assertIn("/private/var/annibale/odm/etc/sensors/config", skeleton)
+        self.assertIn("/private/var/annibale/persist/sensors/registry/registry", skeleton)
+
     def test_whole_ramdisk(self):
         if MKAPFS is None:
             self.skipTest("no mkapfs.py given")

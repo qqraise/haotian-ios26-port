@@ -50,6 +50,33 @@ python3 haotian-port/launchd-jobs/build_ramdisk.py \
 ```
 
 要同时放入 Wi-Fi / 蓝牙固件，加 `--fw-dir 固件目录 --cmdline "最终内核参数"`，见 [Wi-Fi 说明](../wifi-peach-20261215/README.md)。
+
+### 感測器設定檔（`--sensors-dir`）
+
+從本機 Android 取出的感測器樹（相對路徑為 `vendor/etc/sensors/`、`odm/etc/sensors/`、
+`mnt/vendor/persist/sensors/`；**含本機校準，只放本機 `.tmp/local-inputs/`，不可提交**）可用
+`--sensors-dir` 一起打包：
+
+```sh
+python3 haotian-port/launchd-jobs/build_ramdisk.py \
+  --ramdisk ramdisk-services-sb26.apfs \
+  --stock-cache stock/launchd.plist --features stock/Domain \
+  --mkapfs .../mkapfs.py \
+  --sensors-dir .tmp/local-inputs/sensors/tree \
+  --output ramdisk-sensors.apfs
+```
+
+它會：
+
+- 只接受上述三個根目錄，拒絕 symlink、路徑逃逸、超大檔案（單檔 16 MiB／總 64 MiB），並要求
+  `vendor/etc/sensors/sns_reg_config`、`odm/etc/sensors/config/json.lst` 存在且非空；
+- 把檔案放到 RAM 盤 `/fw/<Android 相對路徑>`（由 kernel `annibale_tftp.inc` 既有的
+  `tftp_try_adsp_readonly()` fallback 服務只讀請求，**不改內核**）；
+- 在資料卷 `etc/var.skel` 新增 `/private/var/annibale/{vendor,odm,persist}/...` 目錄，
+  讓 FastRPC `apps_std` 的 sensors session 可啟動；不把廠商/校準檔寫進 git 或映像外的地方。
+- `test_restore_jobs.py` 另含感測器樹驗證與整盤測試（傳入 `mkapfs.py` 時 7 項全跑）。
+
+
 然后用 `persist-var/scripts/build_payload.py --ramdisk ramdisk-services.apfs …` 组装载荷，其余启动步骤不变。
 
 ## 验收

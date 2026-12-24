@@ -2,7 +2,8 @@
 """A RAM disk for haotian with iOS's own services registered and, if given, the radio's firmware in fw/.
 
 usage: build_ramdisk.py --ramdisk IN.apfs --stock-cache launchd.plist --features DIR --mkapfs mkapfs.py
-                        [--programs LIST | --rootfs DIR] [--fw-dir DIR --cmdline "..."] --output OUT.apfs
+                        [--programs LIST | --rootfs DIR] [--fw-dir DIR --cmdline "..."]
+                        [--sensors-dir DIR] --output OUT.apfs
 
 Everything of IN.apfs is kept byte for byte, modes and owners too, except what this has to change: the jobs
 (restore_jobs.py), with --fw-dir the fw/ files, and the data volume template's lines for both. The result is
@@ -48,6 +49,36 @@ WIFI_SKELETON = [
     "d\t755\t0\t0\t/private/var/preferences/SystemConfiguration",
     f"f\t644\t0\t0\t/private/var/preferences/SystemConfiguration/{WIFI_CONTROL}\t/fw/{WIFI_CONTROL}",
 ]
+SENSOR_ROOTS = (
+    "vendor/etc/sensors",
+    "odm/etc/sensors",
+    "mnt/vendor/persist/sensors",
+)
+SENSOR_REQUIRED = (
+    "vendor/etc/sensors/sns_reg_config",
+    "odm/etc/sensors/config/json.lst",
+)
+# Directories the ADSP apps_std / TFTP sensor paths expect on the writable data volume.
+# The config files themselves stay in /fw/<android-relative-path> and are served read-only
+# by the kernel's existing TFTP fallback (/fw in annibale_tftp.inc); no vendor blob is put in
+# the RAM disk's persistent data volume or in git.
+SENSOR_SKELETON = [
+    "d\t755\t0\t0\t/private/var/annibale",
+    "d\t755\t0\t0\t/private/var/annibale/vendor",
+    "d\t755\t0\t0\t/private/var/annibale/vendor/etc",
+    "d\t755\t0\t0\t/private/var/annibale/vendor/etc/sensors",
+    "d\t755\t0\t0\t/private/var/annibale/vendor/etc/sensors/config",
+    "d\t755\t0\t0\t/private/var/annibale/odm",
+    "d\t755\t0\t0\t/private/var/annibale/odm/etc",
+    "d\t755\t0\t0\t/private/var/annibale/odm/etc/sensors",
+    "d\t755\t0\t0\t/private/var/annibale/odm/etc/sensors/config",
+    "d\t755\t0\t0\t/private/var/annibale/persist",
+    "d\t755\t0\t0\t/private/var/annibale/persist/sensors",
+    "d\t755\t0\t0\t/private/var/annibale/persist/sensors/registry",
+    "d\t755\t0\t0\t/private/var/annibale/persist/sensors/registry/registry",
+]
+SENSOR_MAX_BYTES = 64 * 1024 * 1024
+SENSOR_FILE_MAX_BYTES = 16 * 1024 * 1024
 SKELETON_LIMIT = 16384                      # init_mount.inc: static char skeleton[16384], read once
 
 
@@ -105,6 +136,56 @@ def add_skeleton(path, wanted):
     return added
 
 
+def sensor_relative_path(rel):
+    return not rel.startswith("/") and all(part not in ("", ".", "..") for part in rel.split("/"))
+
+
+def sensor_ancestor_or_root(rel):
+    return any(rel == allowed or allowed.startswith(rel + "/") or rel.startswith(allowed + "/")
+               for allowed in SENSOR_ROOTS)
+
+
+def read_sensor_files(directory):
+    """Read the local Android sensor trees to be served from /fw/<relative path>.
+
+    Only the three Android roots the ADSP sensors PD uses are accepted. The local
+    calibration/persist tree stays local and is never written to git; this function
+    only checks layout/bounds and returns bytes keyed by the relative POSIX path.
+    """
+    if directory.is_symlink() or not directory.is_dir():
+        raise SystemExit(f"--sensors-dir is not a real directory: {directory}")
+    files = {}
+    total = 0
+    for root, dirs, names in os.walk(directory, followlinks=False):
+        for name in dirs:
+            path = Path(root) / name
+            if path.is_symlink():
+                raise SystemExit(f"--sensors-dir contains a symlink directory: {path}")
+            rel = path.relative_to(directory).as_posix()
+            if not sensor_relative_path(rel) or not sensor_ancestor_or_root(rel):
+                raise SystemExit(f"--sensors-dir has a directory outside {SENSOR_ROOTS}: {rel}")
+        for name in names:
+            path = Path(root) / name
+            if path.is_symlink() or not path.is_file():
+                raise SystemExit(f"--sensors-dir contains a non-regular file: {path}")
+            rel = path.relative_to(directory).as_posix()
+            if not sensor_relative_path(rel) or not any(rel.startswith(allowed + "/") for allowed in SENSOR_ROOTS):
+                raise SystemExit(f"--sensors-dir has a file outside {SENSOR_ROOTS}: {rel}")
+            size = path.stat().st_size
+            if size > SENSOR_FILE_MAX_BYTES:
+                raise SystemExit(f"--sensors-dir file too large ({size} B): {rel}")
+            total += size
+            if total > SENSOR_MAX_BYTES:
+                raise SystemExit(f"--sensors-dir exceeds {SENSOR_MAX_BYTES} bytes")
+            files[rel] = path.read_bytes()
+    for name in SENSOR_REQUIRED:
+        if name not in files or not files[name]:
+            raise SystemExit(f"--sensors-dir is missing required nonempty {name}")
+    if not files:
+        raise SystemExit("--sensors-dir has no sensor files")
+    return files
+
+
 def build(args):
     if args.output.exists():
         raise SystemExit(f"refusing to overwrite {args.output}")
@@ -119,6 +200,7 @@ def build(args):
         firmware = {path.name: path.read_bytes() for path in sorted(args.fw_dir.iterdir())
                     if path.is_file() and path.name != "manifest.json"}     # read_firmware_fat.py's own record
         firmware[WIFI_CONTROL] = plistlib.dumps({"ConfigureNewInterfaces": True})
+    sensors = read_sensor_files(args.sensors_dir) if args.sensors_dir is not None else {}
 
     volume = Container(str(args.ramdisk)).volumes()[0]
     with tempfile.TemporaryDirectory() as directory:
@@ -136,7 +218,20 @@ def build(args):
                 raise SystemExit(f"the RAM disk has another fw/{name} already")
             path.write_bytes(data)
             path.chmod(0o644)
-        skeleton = add_skeleton(tree / "etc/var.skel", SKELETON + (WIFI_SKELETON if firmware else []))
+        sensor_paths = set()
+        for rel, data in sensors.items():
+            path = tree / "fw" / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists() and path.read_bytes() != data:
+                raise SystemExit(f"the RAM disk has another fw/{rel} already")
+            path.write_bytes(data)
+            path.chmod(0o644)
+            parts = Path("fw", rel).parts
+            for end in range(1, len(parts) + 1):
+                sensor_paths.add("/" + "/".join(parts[:end]))
+        skeleton = add_skeleton(tree / "etc/var.skel",
+                                SKELETON + (WIFI_SKELETON if firmware else []) +
+                                (SENSOR_SKELETON if sensors else []))
 
         listing = Path(directory) / "manifest.tsv"
         listing.write_text("\n".join(manifest.values()) + "\n")
@@ -155,9 +250,12 @@ def build(args):
         new = set(after) - set(before)
         expected = {f"/LaunchDaemons/{key.rsplit('/', 1)[-1]}" for key in
                     plistlib.loads(after["/xpc/launchd.plist"][4])["LaunchDaemons"]} | \
-                   {f"/fw/{name}" for name in firmware} | {"/fw"}
+                   {f"/fw/{name}" for name in firmware} | {"/fw"} | sensor_paths
         if new - expected:
             raise AssertionError(f"unexpected new files: {sorted(new - expected)[:5]}")
+        for rel, data in sensors.items():
+            if after[f"/fw/{rel}"][4] != data:
+                raise AssertionError(f"fw/{rel} did not survive")
         for key, job in plistlib.loads(after["/xpc/launchd.plist"][4])["LaunchDaemons"].items():
             name = f"/LaunchDaemons/{key.rsplit('/', 1)[-1]}"
             if name in new and plistlib.loads(after[name][4]) != job:
@@ -172,6 +270,7 @@ def build(args):
         "output": {"bytes": args.output.stat().st_size, "sha256": digest(args.output)},
         "entries_kept": len(before), "skeleton_added": skeleton,
         "firmware": {name: hashlib.sha256(data).hexdigest() for name, data in firmware.items()},
+        "sensors": {rel: hashlib.sha256(data).hexdigest() for rel, data in sensors.items()},
         "tested_on_device": False,
     })
     return report
@@ -193,6 +292,8 @@ def main():
     parser.add_argument("--allow", action="append", default=[], metavar="WORD")
     parser.add_argument("--fw-dir", type=Path, help="the phone's own PEACH files (read_firmware_fat.py)")
     parser.add_argument("--cmdline", help="with --fw-dir: the payload's kernel arguments, checked against the files")
+    parser.add_argument("--sensors-dir", type=Path,
+                        help="local Android sensor tree (vendor/etc/sensors, odm/etc/sensors, mnt/vendor/persist/sensors)")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.fw_dir is not None and not args.cmdline:
@@ -201,7 +302,7 @@ def main():
     args.output.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"{args.output}: {report['output']['bytes']} bytes, sha256 {report['output']['sha256']}; "
           f"{report['registered_before']} jobs were registered, {report['added']} added, "
-          f"{len(report['firmware'])} firmware files")
+          f"{len(report['firmware'])} firmware files, {len(report['sensors'])} sensor files")
 
 
 if __name__ == "__main__":
