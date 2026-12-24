@@ -19,7 +19,7 @@ static int check(CFTypeRef dictionary,const char *mode,CFTypeRef field) {
         ? CFDictionaryGetValue(dictionary,field):0;
     char text[128]="(missing)";
     int ok=value && CFGetTypeID(value)==CFStringGetTypeID() &&
-        CFStringGetCString(value,text,sizeof(text),0x08000100) && !strcmp(text,"iPhone 15 Pro Max");
+        CFStringGetCString(value,text,sizeof(text),0x08000100) && !strcmp(text,"iPhone 14");
     printf("artwork_probe: %s ArtworkDeviceProductDescription=%s verified=%d\n",mode,text,ok);
     return ok;
 }

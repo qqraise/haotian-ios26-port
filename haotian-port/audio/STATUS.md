@@ -6,6 +6,13 @@
 
 # 音频状态（2026-12-14）
 
+## 2026-12-24 系统铃声路由：D27AP / AID8008 身份（實機日誌，待用戶聽音確認）
+
+- **根因**：目前 23G90 DSU 系統盤是 `iPhone14,7` / `D27AP`，`/Library/Audio/Tunings` 只有 `AID8008`；音訊兼容庫仍宣告 `iPhone16,2` / `D84AP` / `AcousticID 8023`。VirtualAudio 因而嘗試開 `AID8023/VAD/graph_configurations.plist`，得到 `Could not construct`、`VA Init Status: 1`；HALDeviceManager 只留 `Hawking`/`Actuator`/`Null_Device`（無 `Speaker`），`sound_test` 為 `route: 0 outputs`、`QueueStart -66680`。
+- **修复**：從本機 `iPhone14,7_26.6.2_23G90_Restore.ipsw` 的 `DeviceTree.d27ap.im4p` 取 `/product/product-id` `c495d34c…cb1f`、`/product/audio/acoustic-id` `0x1f48`（8008）；在 23G90 MobileGestalt 產品表匹配得數值 `0x557f4651`。`audio_identity.c` 改回 `iPhone14,7` / `D27AP` / `iPhone 14` / `AcousticID 8008` / `MGGetProductType 0x557f4651`，`artwork_probe.c` 期望 `iPhone 14`；新增 `test_identity.py`（2/2 OK，已加入 `kernel.yml`）。
+- **實機日誌**：`audio-d27-run1`（本地 CI 內核 packed `a7ffe6e4…`、loader `dsu-batt-ab-03`、debug 構建）95 s 存活、`android_restored: true`；`VA Init Status: 0`、`Speaker` 與 `Codec` 連接、`route: 1 output`、`queue-start status=0`；系統 PCM `sent 589 done 589 completion_error 0`、`dual protected amplifiers playing` → `standby`、`AUDIO_IN_MAX` T/B 均收到系統音訊（峰值 6488/6372；後段 9258/9009）。該輪 debug 數值字面量誤植顛倒（log `ProductID to int is: 0`），正式庫/乾淨載荷已用 `0x557f4651`。
+- **待確認**：用戶在 iOS 設定試聽系統鈴聲是否可聽見（`主機測試`→`已編譯`→`實機日誌` 已達，`用戶確認` 待做）。證據：[evidence/20261224/d27-identity-route.md](evidence/20261224/d27-identity-route.md)。
+
 > **2026-12-17**：已定位为 TDM 输出选错数据线（lane 0 / GPIO122，应为 lane 1 / GPIO124），已修改，待编译与听音。见 [ROOTCAUSE-LANE-20261217.md](ROOTCAUSE-LANE-20261217.md)。
 
 **用户实测：控制中心音量已可调节，但扬声器仍无声，设置仍显示 iPhone X。DSP 初始化与系统路由已通过（VA Init Status=0，1 个 Speaker 输出，非零系统 PCM 完成 DMA），这些证据不代表物理出声成功。正在补齐 ArtworkTraits 内的 ArtworkDeviceProductDescription，并定位保护处理之后的 PCM 和功放时钟/静音状态。以下早期段落为历史记录。**

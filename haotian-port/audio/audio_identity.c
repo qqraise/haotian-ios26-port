@@ -1,6 +1,6 @@
 /* Process-scoped audio routing experiment. Never changes the kernel's identity.
  * The RAM injection allowlist includes audio, Preferences and the identity probe.
- * D84 enum was resolved from the official 23G90 DeviceTree product-id against
+ * D27 enum was resolved from the official 23G90 DeviceTree product-id against
  * this phone's 23G90 MobileGestalt table, with the observed D22 record as control.
  */
 typedef unsigned long size_t;
@@ -68,11 +68,11 @@ static CFTypeRef patch_artwork(CFTypeRef owned)
     CFTypeRef copy = CFDictionaryCreateMutableCopy(0, 0, owned);
     if (!copy) return owned;
     CFStringRef key = CFStringCreateWithCString(0, "ArtworkDeviceProductDescription", 0x08000100);
-    CFStringRef value = CFStringCreateWithCString(0, "iPhone 15 Pro Max", 0x08000100);
+    CFStringRef value = CFStringCreateWithCString(0, "iPhone 14", 0x08000100);
     if (key && value) {
         CFDictionarySetValue(copy, key, value);
         if (CFEqual(CFDictionaryGetValue(copy, key), value))
-            TRACE("annibale: ArtworkDeviceProductDescription = iPhone 15 Pro Max (verified)\n");
+            TRACE("annibale: ArtworkDeviceProductDescription = iPhone 14 (verified)\n");
     }
     if (key) CFRelease(key);
     if (value) CFRelease(value);
@@ -97,7 +97,7 @@ static CFTypeRef acoustic_dt_value(unsigned entry, CFStringRef key, void *alloca
 {
     if (audio_process && entry && entry == audio_compat_entry && key &&
         acoustic_dt_key && CFEqual(key, acoustic_dt_key)) {
-        const unsigned char aid[] = {0x57, 0x1f, 0, 0}; /* little-endian 8023 */
+        const unsigned char aid[] = {0x48, 0x1f, 0, 0}; /* little-endian 8008 */
         return CFDataCreate(allocator, aid, sizeof(aid));
     }
     return 0;
@@ -125,7 +125,7 @@ static int acoustic_question(CFStringRef key)
 
 static unsigned audio_MGGetProductType(void)
 {
-    return 0xaf4ede83U; /* iPhone16,2 / D84AP, 23G90 table record */
+    return 0x557f4651U; /* iPhone14,7 / D27AP, 23G90 table record */
 }
 
 static CFStringRef answer(CFStringRef key)
@@ -142,13 +142,13 @@ static CFTypeRef audio_MGCopyAnswer(CFStringRef key)
 {
     if (artwork_question(key)) return patch_artwork(MGCopyAnswer(key));
     if (acoustic_question(key)) {
-        int aid = 8023;
+        int aid = 8008;
         return CFNumberCreate(0, 3, &aid);
     }
     CFStringRef value = answer(key);
     if (!value) return MGCopyAnswer(key);
-    return CFStringCreateWithCString(0, value == product ? "iPhone16,2" :
-        value == board ? "D84AP" : "iPhone 15 Pro Max", 0x08000100);
+    return CFStringCreateWithCString(0, value == product ? "iPhone14,7" :
+        value == board ? "D27AP" : "iPhone 14", 0x08000100);
 }
 
 static CFTypeRef audio_MGCopyAnswerWithError(CFStringRef key, CFTypeRef options, int *error)
@@ -188,7 +188,7 @@ static CFTypeRef audio_MGCopyMultipleAnswers(CFTypeRef questions, CFTypeRef opti
 
 static int audio_MGGetSInt32Answer(CFStringRef key, int fallback)
 {
-    if (acoustic_question(key)) return 8023;
+    if (acoustic_question(key)) return 8008;
     return MGGetSInt32Answer(key, fallback);
 }
 
@@ -213,8 +213,8 @@ static int audio_sysctlbyname(const char *name, void *out, size_t *length,
                             void *new_value, size_t new_length)
 {
     if (!new_value && !new_length && name) {
-        if (!strcmp(name, "hw.machine")) return copy_identity("iPhone16,2", out, length);
-        if (!strcmp(name, "hw.model")) return copy_identity("D84AP", out, length);
+        if (!strcmp(name, "hw.machine")) return copy_identity("iPhone14,7", out, length);
+        if (!strcmp(name, "hw.model")) return copy_identity("D27AP", out, length);
     }
     return sysctlbyname(name, out, length, new_value, new_length);
 }
@@ -224,8 +224,8 @@ static int audio_sysctl(int *mib, unsigned count, void *out, size_t *length,
 {
     /* Darwin CTL_HW=6, HW_MACHINE=1, HW_MODEL=2. */
     if (!new_value && !new_length && mib && count == 2 && mib[0] == 6) {
-        if (mib[1] == 1) return copy_identity("iPhone16,2", out, length);
-        if (mib[1] == 2) return copy_identity("D84AP", out, length);
+        if (mib[1] == 1) return copy_identity("iPhone14,7", out, length);
+        if (mib[1] == 2) return copy_identity("D27AP", out, length);
     }
     return sysctl(mib, count, out, length, new_value, new_length);
 }
@@ -242,13 +242,13 @@ __attribute__((constructor)) static void audio_identity_init(void)
     acoustic_key = CFStringCreateWithCString(0, "AcousticID", 0x08000100);
     acoustic_dt_key = CFStringCreateWithCString(0, "acoustic-id", 0x08000100);
     acoustic_alias = CFStringCreateWithCString(0, "XWAyufZ2SrclH9F9EDmBKw", 0x08000100);
-    marketing = CFStringCreateWithCString(0, "iPhone 15 Pro Max", 0x08000100);
-    product = CFStringCreateWithCString(0, "iPhone16,2", 0x08000100);
-    board = CFStringCreateWithCString(0, "D84AP", 0x08000100);
+    marketing = CFStringCreateWithCString(0, "iPhone 14", 0x08000100);
+    product = CFStringCreateWithCString(0, "iPhone14,7", 0x08000100);
+    board = CFStringCreateWithCString(0, "D27AP", 0x08000100);
     const char *name = getprogname();
     audio_process = name && (!strcmp(name, "audiomxd") || !strcmp(name, "mg_test"));
-    if (audio_process) TRACE("annibale: audio config: donor AcousticID 8023 enabled\n");
-    TRACE("annibale: audio identity: iPhone16,2 / D84AP / MG 0xaf4ede83 ready\n");
+    if (audio_process) TRACE("annibale: audio config: donor AcousticID 8008 enabled\n");
+    TRACE("annibale: audio identity: iPhone14,7 / D27AP / MG 0x557f4651 ready\n");
 }
 
 __attribute__((used, section("__DATA,__interpose")))

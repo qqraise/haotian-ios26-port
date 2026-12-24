@@ -130,6 +130,23 @@ is still under investigation. Five sanitizer-backed handoff regression cases
 cover prepared and untouched roots, ENOENT fallback, other exec errors, mount
 failure and refusal to run outside PID 1.
 
+### 2026-12-24: match the system volume identity (D27AP / AID8008)
+
+The current 23G90 DSU system volume is `iPhone14,7` / `D27AP`, whose
+`/Library/Audio/Tunings` contains `AID8008` (not `AID8023`). The earlier D84AP
+identity caused `DSPGraphConfig_Utilities` to open the nonexistent
+`AID8023/VAD/graph_configurations.plist` (`Could not construct`), leaving
+`VA Init Status: 1` and no Speaker port. `audio_identity.c` now answers D27AP /
+iPhone14,7 / acoustic ID 8008 / product type `0x557f4651` (resolved from the
+official D27 device tree product-id and the local 23G90 MobileGestalt table);
+`ArtworkDeviceProductDescription` and `artwork_probe` use `iPhone 14`. Host
+test: `python3 haotian-port/audio/test_identity.py`. On device `audio-d27-run1`
+logged `VA Init Status: 0`, connected `Speaker`, `route: 1 output`,
+`AudioQueueStart 0`, system PCM through the protected feeder (`PCM drained:
+sent 589 done 589 ... completion_error 0`), and dual amplifiers returned to
+standby. The D84AP/AID8023 notes below describe the earlier system image and
+are kept as history. Evidence: [d27-identity-route.md](evidence/20261224/d27-identity-route.md).
+
 The verbose routing capture identifies the current profile as iPhone10,3 /
 D22AP. VirtualAudio discovers the connected Speaker HAL port, but reports
 unsupported product ID 16 and cannot construct a routing database. The user's

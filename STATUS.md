@@ -12,7 +12,7 @@
 | C 其他 | 觸控拖曳／繪圖／截圖已在 B2 確認正常 | 回歸時再開 `haotian_input_trace=1`；振動／相機／行動網路未做 |
 
 補充：
-- iOS 設定內試聽系統鈴聲仍因既有的 `AVAudioSession` route 0 outputs／`QueueStart -66680` 系統音頻路由缺口而無聲，屬獨立於 B3 的後續工作，不影響 B3 的 TDM/功放驗收。
+- iOS 設定內試聽系統鈴聲的系統音頻路由已修（2026-12-24，`實機日誌`）：23G90 系統盤現為 `iPhone14,7`／`D27AP`，只帶 `AID8008`；音訊身份 shim 已改為 `D27AP`／`AcousticID 8008`／`MG 0x557f4651`。`audio-d27-run1` 見 `VA Init Status: 0`、`route: 1 output`（Speaker）、`AudioQueueStart 0`、系統 PCM `sent 589 done 589 completion_error 0`、雙功放 `playing`→`standby`；用戶在設定試聽鈴聲的人工聽感確認待補。見 [d27-identity-route.md](haotian-port/audio/evidence/20261224/d27-identity-route.md)。
 - 本地 CI 核心（B3/B5/C1 使用 packed `a7ffe6e4…`，來源 `7041f81b…`）需在**本地工作樹**補 `mc_ce_arm64.c` 的 `v0..v4` clobber（未提交本倉庫），否則會 `minicrypto: sha384 self-test failed` panic。
 - 手機目前 Android 活動槽回到 `_a`；有其他並行 session 正在做 B4 UniXNU 實驗，操作手機或提交前先確認無衝突，勿覆蓋其未提交檔案。
 
