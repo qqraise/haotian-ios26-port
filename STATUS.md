@@ -1,3 +1,23 @@
+# 目前進展總覽（2026-12-24）
+
+| 任務 | 現況 | 證據／備註 |
+|---|---|---|
+| B1 穩定性 | **已通過** | 2 × 900 s，`dsu-batt-ab-03`（`30ee1db2`） |
+| B2 音樂／相簿／電話／拖曳／繪圖／截圖 | **已通過** | 用戶確認；560 服務＋sb26 D27AP 雙地址回退 `8e13a2d6` |
+| B3 喇叭 | **已通過（實機日誌＋用戶確認）** | `b3-inputpoll-run2` T 峰值 18397、B 峰值 17555，T→B→both、無保護停止；重播 `b3-tone-listen2` 後用戶確認「可以了」。本地 CI 內核 `a7ffe6e4…`＋`payload-b3-inputpoll-fixed.bin` `6f357758…`。見 [input-poll.md](haotian-port/audio/evidence/20261224/input-poll.md) |
+| B4 Wi-Fi | **未通過** | 基線 `f1ede8bd`／`b24f07fc` step 8 固件 RDDM（EE=3，`ERRDBG2/3=0xcafecace`）；方案 A 第一步已回退。並行完整 UniXNU 棧階段 0–3c 已本地 CI 編譯＋主機測試但未完成實機驗收（`68710f90` loader `firmware-fault`）；`wifi-mainline/` M0 僅 host 編譯、未上機 |
+| B5 藍牙 | **已通過（實機日誌）** | 活動槽 `_a` `bluetooth_a` 的 `brh*`；本地 CI 內核 `a7ffe6e4…`＋`ramdisk-wifi-peri.apfs` `682aab77…`＋`payload-b5-final.bin` `6dd1620f…` 完成 PERI `GET_VERSION`→8 Mbps→韌體下載→HCI reset→LE scan，**`bt: done: … 29 LE devices in 10 s`**、`android_restored: true`。見 [b5-device-run.md](haotian-port/bluetooth/evidence/20261224/b5-device-run.md)。iOS `bluetoothd`（`bt=4`）用戶態仍未做 |
+| C1 身份 `v57` | **實機日誌通過（180 s）** | `build_payload.py --identity v57`（預設仍 forbids identity）；`c1-v57-run2` 完整 180 s：`identity v57`／`V57AP`／`Darwin 25.6.0 iPhone18,3`、`Misconfigured` 0 次、無 panic/hang、B3 兩聲道測試音正常、Android `_a` 恢復。`payload-c1-v57.bin` `2f034c88…`。見 [c1-v57-run2.md](haotian-port/persist-var/evidence/20261224/c1-v57-run2.md)。UI 目視外觀可另補截圖 |
+| C2 感測器 | **host 準備完成，尚未上機** | `build_ramdisk.py --sensors-dir` 接受三個 Android 感測器根目錄、拒絕 symlink／逃逸／超限，並以 `/fw/<相對路徑>` 放入 RAM 盤（由既有 `annibale_tftp.inc::tftp_try_adsp_readonly()` 只讀 fallback 提供，**未改內核**），`etc/var.skel` 新增 `/private/var/annibale/{vendor,odm,persist}/...` 13 行目錄。使用本機 508 檔樹實際打包出 `ramdisk-sensors-host-test.apfs`（10,555,392 B，`398bd67d…`，含校準只留 `.tmp`）；`test_restore_jobs.py <mkapfs.py>` 7 tests OK。見 [sensors/README.md](haotian-port/sensors/README.md)／[host-staging.md](haotian-port/sensors/evidence/20261224/host-staging.md)。尚未上機；需手機空閒且不開 `sensors_hw_i2c=`／`sensors_probe=`／`sensors_scan=` |
+| C 其他 | 觸控拖曳／繪圖／截圖已在 B2 確認正常 | 回歸時再開 `haotian_input_trace=1`；振動／相機／行動網路未做 |
+
+補充：
+- iOS 設定內試聽系統鈴聲仍因既有的 `AVAudioSession` route 0 outputs／`QueueStart -66680` 系統音頻路由缺口而無聲，屬獨立於 B3 的後續工作，不影響 B3 的 TDM/功放驗收。
+- 本地 CI 核心（B3/B5/C1 使用 packed `a7ffe6e4…`，來源 `7041f81b…`）需在**本地工作樹**補 `mc_ce_arm64.c` 的 `v0..v4` clobber（未提交本倉庫），否則會 `minicrypto: sha384 self-test failed` panic。
+- 手機目前 Android 活動槽回到 `_a`；有其他並行 session 正在做 B4 UniXNU 實驗，操作手機或提交前先確認無衝突，勿覆蓋其未提交檔案。
+
+---
+
 ## 2026-12-24 B4 最小 MHI 對齊 M0：標準 Linux MHI host 編進舊 `ath12k.o`（主機編譯通過；未鏈入最終內核／未上機）
 
 - 依 `EXPLORATION-20261224.md` 的最小路線，新增 `haotian-port/wifi-mainline/`（`apply_kernel.py`、`lx_mhi.c/.h`、`lx_mhi_compat.h`、`patches/include-linux-mhi-host.patch`、`test_apply_kernel.py`）：`tools/mk-ath12k.sh` 從既有鎖定 Linux 7.0.14 tarball 解出並編譯標準 `drivers/bus/mhi/host/{init,main,pm,boot}.c`，`lx_pci.c` 僅對 PEACH 改用 `lx_mhi_power_up/down`（使用 Mainline 的 `ath12k_wifi7_mhi_config_wcn7850`，K90 保留舊路徑），並以 `annibale_qrtr` bridge 接 IPCR QRTR；`mhi_pcie_radio_file()` 增 `amss.bin`→`amss20.bin` 映射。
@@ -14,7 +34,7 @@
 
 ---
 
-## 2026-12-24 B5 藍牙 PERI 實機通過（實機日誌）；B3 兩聲道輸入端診斷取得（待用戶分開聽）
+## 2026-12-24 B5 藍牙 PERI 實機通過（實機日誌）；B3 喇叭完成（實機日誌＋用戶確認）
 
 - **B5 完成（`實機日誌`）**：本地 CI 內核（源 `7041f81b…`、packed `a7ffe6e4…`）+ `ramdisk-wifi-peri.apfs`（`682aab77…`，活動槽 `_a` 的 `bluetooth_a` 含 `brhperifw20.tlv`/`brhperinv20.bin`/`brhbtfw20.tlv`/`brhbtnv20.bin`，共用 `tmel_peach_20.elf`）+ `payload-b5-final.bin`（`6dd1620f…`，`--wifi --bt 3`）以 `boot_autolock_monitor.py`（指紋 `f61fa44841707782`）上機 40 s：`PERI GET_VERSION`（product `0x21`／patch `0x6d58`→`0x80ab`／rom `0x200`／soc `0x40210200`）、`8 Mbps ACK PASSED (st=0x1)`、`brhperifw20.tlv`＋`brhperinv20.bin`、`PERI RESET + NOTIF PASSED`、`TME-L LOAD + NOTIF PASSED`、`ACTIVATE BT PASSED (st=0)`、`brhbtfw20.tlv`＋`brhbtnv20.bin`、`post-FW HCI_Reset PASSED`、`LIVE BD_ADDR`、`bt: scan: done: 2543 reports, 29 devices`、**`bt: done: … 29 LE devices in 10 s`**；`android_restored: true`、無 panic。首次本土 CI 核心在 `minicrypto sha384 self-test` panic 是本地 Xcode 26.3 對 `mc_ce_arm64.c` 漏列 `v0..v4` clobber；僅本地工作樹補上（未提交本倉庫）。PERI 8 Mbps 首次失敗的修正是改用 `SE_UART_MANUAL_RFR(0x2ac)` 專用 hold、只 cancel S(RX) 並等 2 ms／清 FIFO、RCG 等待 500×100 us。證據：[b5-device-run.md](haotian-port/bluetooth/evidence/20261224/b5-device-run.md)。
 - **B3 喇叭（實機日誌＋用戶確認，完成）**：本地 packed 內核 `a7ffe6e4…` + `payload-b3-inputpoll-fixed.bin`（`6f357758…`，`--audio --audio-tone --audio-diag`）`b3-inputpoll-run2`：`input poll` 捕獲 T 峰值 **18397**、B 峰值 **17555**，序列 T (`#0 t=50ms T=18397 B=0`) → B (`#2 t=340ms T=1 B=17515`) → both (`#4/#5 T=18397 B=17555`)，無保護停止、`android_restored: true`。追加重播 `b3-tone-listen2`（T 峰值 18407、B 峰值 17515）後用戶確認「可以了」，B3 完成標準（用戶確認兩顆喇叭有聲）達成。註：在 iOS 設定試聽系統鈴聲仍因另一個系統音頻路由缺口（`AVAudioSession` route 0 outputs、`AudioQueueStart -66680`）而無聲，屬系統音頻後續工作，不影響 B3 的 TDM/功放驗收。證據：[input-poll.md](haotian-port/audio/evidence/20261224/input-poll.md)。
