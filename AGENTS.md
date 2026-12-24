@@ -6,14 +6,14 @@
 
 ## 1. 現在的狀態
 
-能用：桌面、GPU、觸控點擊與滑動、120 Hz、亮度與鎖屏、`/private/var` 持久保存、電量讀取、按鍵、音樂、相簿、電話、圖示拖曳、備忘錄繪圖、截圖、喇叭 T/B 兩聲道（測試音已由用戶確認）。身份 `v57` 已通過 180 s 實機日誌驗證（UI 外觀尚未另拍截圖）。感測器（ADSP SSC：加速度計／環境光／接近）已通過 60 s 實機日誌（`c2-sensor-run3`，見下）。
+能用：桌面、GPU、觸控點擊與滑動、120 Hz、亮度與鎖屏、`/private/var` 持久保存、電量讀取、按鍵、音樂、相簿、電話、圖示拖曳、備忘錄繪圖、截圖、喇叭 T/B 兩聲道（測試音已由用戶確認）。身份 `v57` 已通過 180 s 實機日誌驗證（UI 外觀尚未另拍截圖）。感測器（ADSP SSC：加速度計／環境光／接近）已通過 60 s 實機日誌（`c2-sensor-run3`，見下）。Wi-Fi 已可在 iOS 設定連上 WPA2-PSK 網路並用 Safari 開啟網頁（用戶確認）。
 
 | 問題 | 原因 | 修復狀態 |
 |---|---|---|
 | 2～7 分鐘後自動重啟（B1） | loader K90 保護失效＋`oem stop` 後 `ResetSystem` 卡死 | **已通過**：直接 PSCI reboot（`dsu-batt-ab-03`），連續 2 × 900 s 不掉線（實機日誌） |
 | 音樂、相簿打不開／白屏（B2） | RAM 盤只登記約 30 個按需服務；補回 560 個後 sb26 只校驗 V57AP 地址，D27AP 激活 hook 未安裝而拉起 Setup | **已通過**：`libannibale-sb26.dylib` `8e13a2d6` 雙地址回退＋560 服務，用戶確認音樂／相簿／電話／拖曳／繪圖／截圖全正常（實機日誌＋用戶確認） |
 | 喇叭無聲（B3） | TDM 資料送到 lane 0，功放接在 lane 1（GPIO124） | **已通過**：本地 CI 內核 `a7ffe6e4…`＋`payload-b3-inputpoll-fixed.bin`（`6f357758…`）的 `b3-inputpoll-run2` 捕獲 T 峰值 18397、B 峰值 17555，序列 T→B→both、無保護停止；重播 `b3-tone-listen2` 後用戶確認「可以了」（實機日誌＋用戶確認）。見 `haotian-port/audio/evidence/20261224/input-poll.md`。註：iOS 設定試聽系統鈴聲仍因另一個 `AVAudioSession` route 0 outputs／`QueueStart -66680` 系統音頻路由缺口而無聲，不影響 B3 的 TDM/功放驗收 |
-| Wi-Fi（B4） | 硬件／固件／板級檔已確認正確；固件在 MHI step 8 固定點斷言進 RDDM（EE=3，`ERRDBG2/3=0xcafecace`），`channel 20: no answer`；K90 附帶的手寫 MHI＋臨時 ath12k 相容層有架構缺陷 | **未通過**：開關點不動；輪次 A／B（`pcie_ipcr64=1`）逐字相同；候選 1（無 `firmware-2.bin`）與候選 2（原廠 MHI 欄位已等價）已排除；方案 A 第一步（單獨移植 UniXNU QMI MLO／按需 DDR TLV）兩次上機均卡 Apple logo／75% 無日誌，補丁已回退（`aa67d0d`），基線 `b24f07fc`（`f1ede8bd`）180 s 全存活、step 8 仍 SYS_ERR。另並行開發完整 UniXNU 棧（`haotian-port/unixnu-wifi/` 階段 0–3c 已本地 CI 編譯＋主機測試；`wifi-mainline/` M0 僅 host 編譯），**均未完成 B4 實機驗收** |
+| Wi-Fi（B4） | 舊手寫 MHI＋臨時 ath12k 相容層有架構缺陷；改用完整 UniXNU Ath12kWifi 棧 | **已通過（實機日誌＋用戶確認）**：完整 UniXNU Ath12kWifi 棧（`haotian-port/unixnu-wifi/`）完成 QMI host pool 對齊/連續、內核控制客戶端／WPA2-PSK supplicant、en0 link-up、TX buffer free、`wlan_mac.bin`/en0 MAC 一致化與 `SET_KEY` `KEY_SEQUENCE` 修正。最終本地 packed kernel `95da499c…`＋`payload-b4-unixnu-user2.bin` `131f94ee…`：使用者在 iOS 設定頁連上 WPA2-PSK 網路後確認 Safari 可開網頁；日誌 22,112 送出／41,338 收到（約 52.6 MB）、dropped 0、無 panic，Android `_a` 已恢復。見 `haotian-port/unixnu-wifi/evidence/20261224/device-run-b4-pass.md`。目前只驗證 WPA2-PSK（CCMP）；WPA3/SAE、TKIP group key 未實作 |
 | 藍牙（B5） | 內核只找 K90 的韌體名；haotian 實際為 WCN7861/Peach v2（0x110e），`_a` 的 `bluetooth_a` 為 `brh*` 套件 | **已通過（實機日誌）**：本地 CI 內核 `a7ffe6e4…`＋`ramdisk-wifi-peri.apfs`（`682aab77…`）＋`payload-b5-final.bin`（`6dd1620f…`）完成 PERI `GET_VERSION`→8 Mbps ACK→`brhperifw20.tlv`/`brhperinv20.bin`→PERI reset→`tmel_peach_20.elf`→ACTIVATE BT→`brhbtfw20.tlv`/`brhbtnv20.bin`→HCI reset→LE scan，日誌出現 `bt: done: … 29 LE devices in 10 s`，`android_restored: true`。見 `haotian-port/bluetooth/evidence/20261224/b5-device-run.md`；iOS `bluetoothd`（`bt=4`）用戶態仍未做 |
 | 身份 `v57`（C1） | 系統盤是 iPhone 17（V57AP），loader 預設身份為 iPhone X（D22） | **實機日誌驗證（2026-12-24）**：`build_payload.py --identity v57` 新增明確選項（預設仍 forbids identity），`TestBuildPayloadIdentity` 3 項通過；`c1-v57-run2` 完整 180 s，日誌出現 `identity v57`／`V57AP`／`Darwin 25.6.0 iPhone18,3`、`Misconfigured` 0 次、無 panic/hang、B3 兩聲道測試音正常、Android `_a` 恢復。UI 目視外觀可另行補拍。見 `haotian-port/persist-var/evidence/20261224/c1-v57-run2.md` |
 | 感測器（C2） | 缺 4 GB 以下記憶體與本機設定檔；ADSP 在線但 `sensors-ssc` SUID count=0 | **實機日誌通過（2026-12-24）**：`build_ramdisk.py --sensors-dir` 把本機 508 檔感測器樹以 `/fw/<Android 相對路徑>` 放入 RAM 盤（TFTP fallback），並在 `etc/var.skel` 建立可寫 `/private/var/annibale/persist/...`、symlink `/private/var/annibale/{vendor,odm}`→`/annibale/fw/...`、以 `f` 行複製 14 個 persist 頂層校準檔（未改內核）；`ramdisk-sensors-fw3.apfs` `5dc5d059…`＋`payload-c2-sensors3.bin` `10193f0b…`（`pcie=10`）`c2-sensor-run3` 60 s：SUID `registry`/`accel`/`ambient_light`/`proximity` 均 `count=1`、三者訂閱 err=0，收到 `accel #1..#1800`（`z=-9777 mm/s²`）、`ambient_light lux=0`、`proximity near=0`，`input26` 註冊 ALS 並 dispatch proximity/ALS；`android_restored: true`。殘留 `apps_std` ext 33 (ftrunc/frename) ENOSYS 未阻塞。見 `haotian-port/sensors/README.md`／`haotian-port/sensors/evidence/20261224/c2-sensor-success.md` |
@@ -62,17 +62,17 @@
 | A3 | 讓上機腳本能在 Mac 執行（可並行） | 否 | `--help` 能跑，沒有寫死的 Windows 路徑 | 已完成 |
 | A4 | 寫唯讀提取工具（可並行） | 測試時要 | 能從手機取出指定檔案，雜湊可重複 | `read_dsu_apfs.py`、`read_firmware_fat.py` 可用 |
 | A5 | 修正已確認的 K90 差異 | 否 | 亮度上限與啟動參數改好，測試通過 | 已完成 |
-| A6 | 雲端編譯內核並打包 | 否 | Actions 全綠，`pack_kernel.py` 成功 | 已通過（CI 現行 `f1ede8bd`；B3/B5/C1 用本地 CI 源 `7041f81b…` → packed `a7ffe6e4…`，本地工作樹需補 `mc_ce_arm64.c` clobber、未提交；方案 A `0ec1c635` 已回退） |
+| A6 | 雲端編譯內核並打包 | 否 | Actions 全綠，`pack_kernel.py` 成功 | 已通過（CI 現行 `f1ede8bd`；B3/B5/C1 用本地 CI 源 `7041f81b…` → packed `a7ffe6e4…`；B4 完整棧本地核心 `kernel-packed-unixnu33` `95da499c…`；方案 A `0ec1c635` 已回退） |
 | B1 | 穩定性 | 是 | 連續兩次運行 900 秒不掉線 | **已通過**（2 × 900 s，`dsu-batt-ab-03`） |
 | B2 | 系統服務 → 音樂、相簿 | 是 | 兩個 App 能打開；或取得 `.ips` 崩潰報告 | **已通過**（含電話／拖曳／繪圖／截圖） |
 | B3 | 喇叭 | 是 | 用戶確認兩個喇叭都有聲 | **已通過**（實機日誌＋用戶確認）：`input poll` T 18397／B 17555、T→B→both、無保護停止；用戶確認「可以了」 |
-| B4 | Wi-Fi | 是 | 能在設定裡連上網路並開網頁 | **未通過**：基線 `f1ede8bd`／`b24f07fc` step 8 RDDM；方案 A 第一步已回退；完整 UniXNU 棧階段 0–3c 已編譯/主機測試、`wifi-mainline` M0 host 編譯，未完成實機驗收 |
+| B4 | Wi-Fi | 是 | 能在設定裡連上網路並開網頁 | **已通過（實機日誌＋用戶確認）**：完整 UniXNU Ath12kWifi 棧；最終本地 packed kernel `95da499c…`＋`payload-b4-unixnu-user2.bin` `131f94ee…`，WPA2-PSK 連線成功並在 Safari 開網頁；22,112 送出／41,338 收到、dropped 0、Android `_a` 恢復 |
 | B5 | 藍牙掃描 | 是 | 日誌出現 `bt: done: … LE devices in 10 s` | **已通過（實機日誌）**：`b5-final-run1` PERI 全流程成功、29 LE devices in 10 s、Android 已恢復；iOS `bluetoothd`（`bt=4`）未做 |
 | C1 | 身份 `v57` | 是 | 見第 7 節 | **實機日誌通過（180 s）**：`v57`／`V57AP`／`iPhone18,3`、`Misconfigured` 0 次、B3 音訊正常；UI 外觀可另補目視截圖 |
 | C2 | 感測器 | 是 | 見第 7 節 | **實機日誌通過（60 s）**：`ramdisk-sensors-fw3.apfs` `5dc5d059…`＋`payload-c2-sensors3.bin` `10193f0b…`；SUID 四類均 `count=1`、accel/ambient_light/proximity 訂閱 err=0，收到 accel 樣本與 ALS/prox 事件，`input26` dispatch；Android `_a` 恢復 |
 | C（觸控拖曳等） | 觸控拖曳、繪圖、截圖 | 是 | 見第 7 節 | 已在 B2 由用戶確認正常；若回歸再開 `haotian_input_trace=1` |
 
-B1、B2、B3、B5 已先後達成；B4 仍「未通過」；C1、C2 已達實機日誌級驗收（C2 的 UI 自動旋轉/亮度外觀可再人工目視）。同一時間只有一個 AI 操作手機：目前有其他 session 在跑 B4 UniXNU 實驗（`b4-unixnu-*`），操作手機前先確認手機空閒，且不要動其他 session 的未提交 B4 檔案。
+A1–A6、B1–B5 與 C1、C2 皆已達標（C1、C2 為實機日誌級；B4 為實機日誌＋用戶確認）。操作手機前仍先確認無其他並行 session 在使用。
 
 ### A1 推送
 現已推送 `work/ios26-stabilize` 到 origin；內核 CI 另推送到 `qqraise/haotian-ios26-ci-tmp` 的同名分支（不推 `main`、不強制推）。完成後用 `git ls-remote` 核對。
@@ -130,14 +130,10 @@ HAOTIAN_SERIAL=adb看到的序號 python3 haotian-port/autoreboot-fix-20261215/s
 ### B3 喇叭（已通過，保留做法）
 `build_payload.py` 已有 `--audio-tone`（`haotian_audio_tone=1`）與 `--audio-diag`（`haotian_audio_diag=1`）。第一輪 `--audio --audio-tone` 載荷 `54425c5c` 已確認有聲、無 HALO 保護停止；診斷輪 `--audio --audio-tone --audio-diag` 載荷 `payload-b3-inputpoll-fixed.bin`（`6f357758…`，本地 CI 內核 packed `a7ffe6e4…`、RAM 盤 `ramdisk-services-sb26.apfs` `bccf8b32…`）的 `b3-inputpoll-run2` 捕獲 `AUDIO_IN_MAX` T 峰值 18397、B 峰值 17555，時間序列 T→B→both、無保護停止。重播 `b3-tone-listen2`（T 18407／B 17515）後用戶確認「可以了」，B3 完成標準達標。判讀表見 `haotian-port/audio/ROOTCAUSE-LANE-20261217.md:49-54`，證據見 `haotian-port/audio/evidence/20261224/input-poll.md`。音量仍應在 iOS 內調低並在場，有爆音／異響／發熱立即 `oem stop`。系統鈴聲試聽仍屬另一個 `AVAudioSession` route 0 outputs／`QueueStart -66680` 路由缺口，不在 B3 驗收範圍。
 
-### B4 Wi-Fi（未通過；基線已回退 `b24f07fc`）
-RAM 盤用 `build_ramdisk.py --fw-dir` 加入本機 PEACH 固件（已是 `ramdisk-wifi-sb26.apfs` `f30ea68c`，含 560 服務與 sb26 修復），載荷用 `build_payload.py --wifi --wifi-mac-file WORK/wifi-mac.txt`（`wifi_mac=@factory`）；系統服務不能省，缺 `configd` 時驅動正常也不會有網路。韌體分區按 Android 活動槽選擇：目前 `_a` ⇒ `read_firmware_fat.py --partition modem_a --serial xnuloader --loader-version dsu-batt-ab-03`，先 `--list /image/peach` 看實際檔名。板級檔用 `bd_o2.elf`（改名 `bdwlan.elf`），監管檔用 `regdb_xiaomi.bin`（改名 `regdb.bin`），不要用原本就叫 `bdwlan.elf` 的那個。步驟與各階段成功日誌見 `haotian-port/wifi-peach-20261215/README.md`。
+### B4 Wi-Fi（已通過，實機日誌＋用戶確認）
+**目前正式路線是完整 UniXNU Ath12kWifi 棧**（`haotian-port/unixnu-wifi/`）。最終驗證產物：loader `Mu-haotian-dsu-batt-ab-03.img` `30ee1db2…`、DSU 指紋 `f61fa44841707782`、RAM 盤 `ramdisk-wifi-sb26.apfs` `f30ea68c…`、本地 packed kernel `kernel-packed-unixnu33` `95da499c…`、payload `payload-b4-unixnu-user2.bin` `131f94ee…`（`pcie=10 pcie_power=1 wifi_mlo=1 wifi_station=1 wifi_debug=0x60 net_trace=80 net_names=1`）。使用者在 iOS 設定頁連上 WPA2-PSK 網路後確認 Safari 可開網頁；日誌統計 22,112 frames sent（約 3.0 MB）／41,338 received（約 52.6 MB）、dropped 0，Android `_a` 恢復、無 panic。完整證據與逐輪修正見 `haotian-port/unixnu-wifi/evidence/20261224/device-run-b4-pass.md`、`device-debug-runs6-12.md` 與 `direction1-2-verification.md`；目前只驗證 WPA2-PSK（CCMP），WPA3/SAE、TKIP group key 未實作。
 
-**已知失敗點（輪次 A `b24f07fc`／輪次 B `9ef1d52c`）**：step 7 BHIe 573–574 ms 進 AMSS（EE=2）正常；step 8 固定點 `SYS_ERR: MHI status 0xff05, EE=3 (RDDM), ERRDBG2/3=0xcafecace`、`channel 20: no answer`、`ath12k failed to power up :-5`，用戶態 `wifid: No matching driver found` ⇒ 開關點不動。`pcie_ipcr64=1` 無效；`/image/peach` 無 `firmware-2.bin`（僅為 Linux 相容層雜訊）；原廠 `buf_len=0x8000`／`event_ring=1`／`ee_mask` 均已等價，無可改項。
-
-**方案 A 第一步已嘗試並回退（`aa67d0d`）**：對齊 UniXNU Ath12kWifi，先只移植 QMI MLO 欄位＋按需 DDR TLV（提交 `53ca821`，CI Run `51503025263` 全綠，內核 `29dc6fca` → 打包 `0ec1c635`）。載荷 `9f0714f7`（`loader_return_after=0`）與 `e197d7df`（`loader_return_after=60`）兩次均卡在 Apple logo／75%，`oem log`、`getvar result`、`oem stop`、`get_staged` 全部逾時，連 60 s 自動返回也未觸發；PMIC PON 無 UVLO／OCP／過熱／看門狗，屬早期 CPU／中斷停擺。原因是 QMI 補丁不可獨立移植：`prepare.sh` 還改了 `wmi.c`、`mac.c`、`dp_rx.c`、`boot.c` 並編譯完整 Linux `mac80211`／`cfg80211`，而本樹用手寫 MHI＋`lx_80211.c`。已移除 `apply_unixnu_qmi.py`／`test_unixnu_qmi.py` 與 `kernel.yml` 對應步驟，載荷／loader 回到 `b24f07fc`（`f1ede8bd`，`b4-rollback-run1` 180 s 全存活、`android_restored: true`），證據見 `haotian-port/wifi-peach-20261215/evidence/20261224/unixnu-qmi-patch-failure.md`。開源對照：小米 15（dada）HackiOS 同路線也卡固件崩潰；UniXNU 完整 ath12k＋mac80211＋cfg80211 與 haotian 主線 Linux `XiaoMi15pro-Mainline`（Linux 7.2 `ATH12K`＋`MAC80211`＋`CFG80211`＋`MHI_BUS_PCI_GENERIC`＋`QRTR_MHI`）在同一台機跑通 ⇒ 硬件無問題，差距在 XNU 側驅動棧。
-
-**目前並行的完整棧路線（均未完成 B4 實機驗收）**：`haotian-port/unixnu-wifi/` 已走到階段 3c（en0 數據路徑 `annibale_net` ↔ `nw_wifi_tx_packet_ex`），階段 0–3c 皆本地 CI 編譯＋主機測試、未鏈入最終雲端內核亦未通過 B4 實機驗收（先前 `68710f90` 上機 10 秒內 loader `firmware-fault`，兩個候選原因待判）；`haotian-port/wifi-mainline/` M0 只做主機編譯標準 Linux MHI host（尚未鏈入最終內核、未上機），見 `STATUS.md` 頂端各節。**不要**把 QMI MLO／按需 DDR TLV 補丁再單獨移植，操作手機前先確認無其他並行 session。
+歷史保留：舊手寫 MHI＋臨時 ath12k 棧基線 `b24f07fc`（`f1ede8bd`）在 step 8 固定 `SYS_ERR`／RDDM（`ERRDBG2/3=0xcafecace`）；`pcie_ipcr64=1` 無效、`firmware-2.bin` 缺失與原廠 MHI 欄位均已排除；方案 A 第一步（單獨移植 QMI MLO／按需 DDR TLV `53ca821`）兩次卡 75% 已於 `aa67d0d` 回退。詳見 `haotian-port/wifi-peach-20261215/README.md` 與 `evidence/20261224/unixnu-qmi-patch-failure.md`。不要再回到舊手寫 MHI 或單獨套 QMI 補丁；後續 Wi-Fi 工作（WPA3/SAE、TKIP、長期穩定性等）以完整 UniXNU 棧為基礎。
 
 ### B5 藍牙（已通過，實機日誌）
 活動槽 `_a` 的 `bluetooth_a` 實際為 `brh*`（WCN7861 Peach v2），先用 `read_firmware_fat.py --partition bluetooth_a --serial xnuloader --loader-version dsu-batt-ab-03 --list /image` 核對，**不要**沿用舊文件 `bluetooth_b` 假設。取 `brhperifw20.tlv`（19,884 B）、`brhperinv20.bin`（741 B）、`brhbtfw20.tlv`（227,932 B）、`brhbtnv20.bin`（13,439 B）並與共用 `tmel_peach_20.elf` 放入 fw 目錄（舊 `gng*` fallback 保留）；以 `build_ramdisk.py --fw-dir` 打包出 `ramdisk-wifi-peri.apfs`（`682aab77…`，21 固件檔）。`build_payload.py --wifi --bt 3 --wifi-mac-file ...` 會自動附加 `pcie_bt_en=1 bt=3 pcie_sleep_clock=board pcie_smps_hpm=1 pcie_aop_pdc=1`。最終通過輪：本地 CI 內核 packed `a7ffe6e4…`＋`ramdisk-wifi-peri.apfs`＋`payload-b5-final.bin`（`6dd1620f…`），`b5-final-run1` 40 s 內完成 `PERI GET_VERSION`→`8 Mbps ACK`→`brhperifw20.tlv`/`brhperinv20.bin`→`PERI RESET`→`tmel_peach_20.elf`→`ACTIVATE BT`→`brhbtfw20.tlv`/`brhbtnv20.bin`→`post-FW HCI_Reset`→LE scan，日誌 **`bt: done: … 29 LE devices in 10 s`**、`android_restored: true`。證據見 `haotian-port/bluetooth/evidence/20261224/b5-device-run.md`。iOS `bluetoothd` 實際掃描/配對（`bt=4`，需用戶態 `BLUETOOTH=1` 部件）尚未驗證。本地 CI 建出的核心若未在本地工作樹補 `mc_ce_arm64.c` 的 `v0..v4` clobber 會 `minicrypto sha384 self-test` panic；此補丁僅本地、不提交。
@@ -154,6 +150,7 @@ RAM 盤用 `build_ramdisk.py --fw-dir` 加入本機 PEACH 固件（已是 `ramdi
 | `ramdisk-wifi-peri.apfs` | `682aab77` | B5 本機生成（560 服務＋sb26 dylib＋`brh*`/`tmel_peach_20.elf` 等 21 固件檔） |
 | `kernel-packed`（B1/B2/B4 輪次 A、B） | `f1ede8bd`（源 `babbc81b`） | CI `3a77e8eb`＋`audio/pack_kernel.py` |
 | `kernel-packed`（B3/B5/C1 本地 CI） | `a7ffe6e4`（源 `7041f81b`） | 本地 CI（本地工作樹補 `mc_ce_arm64.c` clobber）＋`audio/pack_kernel.py` |
+| `kernel-packed-unixnu33`（B4 最終本地核心） | `95da499c` | 本地內核樹（UniXNU Ath12kWifi 完整棧）＋本機打包，只留 `.tmp`，不可提交 |
 | `kernel-packed-qmi`（方案 A，已回退不再用） | `0ec1c635`（源 `29dc6fca`） | CI Run `51503025263`／`53ca821`；載荷上機卡 75% 後於 `aa67d0d` 回退 |
 | `payload-b3-inputpoll-fixed.bin` | `6f357758` | B3 診斷輪（`--audio --audio-tone --audio-diag`） |
 | `payload-b5-final.bin` | `6dd1620f` | B5 最終輪（`--wifi --bt 3`） |
@@ -165,6 +162,7 @@ RAM 盤用 `build_ramdisk.py --fw-dir` 加入本機 PEACH 固件（已是 `ramdi
 | `ramdisk-sensors-host-test.apfs` | `398bd67d`（本機專有，含校準） | C2 host 測試產物，只留 `.tmp`，不可提交 |
 | `ramdisk-sensors-fw3.apfs` | `5dc5d059`（本機專有，含校準） | C2 實機驗證 RAM 盤（508 sensor＋21 firmware；含 14 個 persist 種子）；只留 `.tmp`，不可提交 |
 | `payload-c2-sensors3.bin` | `10193f0b` | C2 實機驗證載荷（`--wifi --wifi-mac-file`，`pcie=10`、`--return-after 0`） |
+| `payload-b4-unixnu-user2.bin` | `131f94ee` | B4 最終 Wi-Fi 通過載荷（`pcie=10 pcie_power=1 wifi_mlo=1 wifi_station=1 wifi_debug=0x60 net_trace=80 net_names=1`） |
 | 原廠 `launchd.plist`、`FeatureFlags/Domain/` | — | 手機上的 23G90 系統盤（A4）或用戶自己的 IPSW |
 | `mkapfs.py` | — | `iola1999/hackios-xnu-userland` 的 `tools/apfs/` |
 | PEACH Wi-Fi、藍牙韌體 | 取出時記錄 | 手機 `modem_a`（目前 `_a` 槽）、`bluetooth_a` |
@@ -194,7 +192,7 @@ done
 ## 7. 之後的任務
 
 - **B3（已通過）**：T/B 兩聲道測試音已由用戶確認「可以了」、`AUDIO_IN_MAX` 診斷已取得；保留證據 `haotian-port/audio/evidence/20261224/input-poll.md`。iOS 設定試聽系統鈴聲仍因另一個 `AVAudioSession` route 0 outputs／`QueueStart -66680` 系統音頻路由缺口而無聲，屬獨立後續工作。
-- **B4 後續（未通過）**：不要再把 QMI MLO／按需 DDR TLV 補丁單獨移植；目前並行推進完整 UniXNU Ath12kWifi 棧（`haotian-port/unixnu-wifi/` 階段 0–3c 已本地 CI 編譯＋主機測試，尚未完成 B4 實機驗收；先前 `68710f90` 上機 10 秒內 loader `firmware-fault`，需先釐清板級 `nw_board` 空間越界或 loader/內核並發存取兩候選原因）或 `wifi-mainline/` M0（僅 host 編譯）。B4 維持「未通過、基線 `b24f07fc`」。操作手機前先確認無其他 AI 在使用。
+- **B4（已通過）**：完整 UniXNU Ath12kWifi 棧已在 iOS 設定連上 WPA2-PSK 並可由 Safari 開網頁（用戶確認）；保留證據 `haotian-port/unixnu-wifi/evidence/20261224/device-run-b4-pass.md`。後續若擴充無線功能，以完整 UniXNU 棧為基礎：WPA3/SAE、TKIP group key 尚未實作，長期穩定性與更多網路組合可另行驗證；不要再回到舊手寫 MHI 基線或單獨套 QMI 補丁。
 - **C2 感測器（實機日誌已通過）**：`build_ramdisk.py --sensors-dir` 已就緒；以 `/fw/<rel>`＋`etc/var.skel` 的 `/private/var/annibale/vendor|odm`→`/annibale/fw/...` symlink 與 persist 頂層校準檔 `f` 複製，未改內核。`c2-sensor-run3` 60 s（`payload-c2-sensors3.bin`、`ramdisk-sensors-fw3.apfs`、本地核心 `a7ffe6e4…`）：FastRPC sensors session 與 `apps_std` 讀本機設定成功；SUID 四類 `count=1`；`accel`、`ambient_light`、`proximity` 訂閱 err=0 且收到事件，`input26` ALS/prox dispatch 成功；`android_restored: true`。證據見 `haotian-port/sensors/evidence/20261224/c2-sensor-success.md`。**不開** `sensors_hw_i2c=`、`sensors_probe=`、`sensors_scan=`，不動 GPIO36–39/48–51/74；`persist` 校準資料不提交。殘留 `apps_std` ext 33 (ftrunc/frename) ENOSYS 非阻塞，另案可補。UI 自動旋轉／亮度外觀可再人工目視確認。
 - **C1 身份 `v57`（日誌級已通過）**：`c1-v57-run2` 180 s 存活、`identity v57`／`V57AP`／`Darwin 25.6.0 iPhone18,3`、`Misconfigured` 0 次、B3 音訊正常；設定頁/圖示/狀態列的人工目視外觀確認尚未另拍截圖，可在後續空檔補拍。
 - **觸控拖曳、繪圖、截圖**：B2 已由用戶確認正常；若之後回歸，再開 `haotian_input_trace=1`，不要先改觸控解碼。
@@ -217,7 +215,8 @@ done
 - 把系統鈴聲試聽無聲歸因 B3 功放：B3 兩聲道測試音已由用戶確認，系統鈴聲無聲是獨立的 `AVAudioSession` route 0 outputs／`QueueStart -66680` 系統音頻路由缺口。
 - 把感測器設定／校準檔提交進倉庫或放進映像外的地方：本機 `persist` 含校準，只留在 `.tmp/local-inputs/`，以 `build_ramdisk.py --sensors-dir` 打入暫存 RAM 盤。
 - 以為 FastRPC `apps_std` 可直接讀 `/fw` 或把 symlink 指向 `/fw`：flash-root 啟動時 VFS 沒有 `/fw`，必須指到 `/annibale/fw/vendor`、`/annibale/fw/odm`，persist 目錄保持可寫並以 `etc/var.skel` 的 `f` 行種子複製頂層校準檔；只建空目錄或指 `/fw` 會讓 `apps_std` 全回 ENOENT（見 `haotian-port/sensors/evidence/20261224/` 三輪證據）。
-- 處理 B4 時不要碰其他並行 session 的 `haotian-port/unixnu-wifi/`、`haotian-port/wifi-mainline/`、`haotian-port/wifi-unixnu/` 等未提交檔案，也不要與其他 AI 同時操作手機。
+- 處理 B4 後續工作時不要碰其他並行 session 的未提交實驗檔案（例如 `haotian-port/wifi-unixnu/`、`haotian-port/REVIEW-haotian-hakios-20261224.md` 等），也不要與其他 AI 同時操作手機。
+- 把 B4 再拉回舊手寫 MHI 基線 `b24f07fc` 或只單獨移植 QMI MLO／按需 DDR TLV：該路線已確認不可行，正式解法是完整 UniXNU Ath12kWifi 棧（`haotian-port/unixnu-wifi/`，實機通過）。
 
 ## 9. 回報格式
 
