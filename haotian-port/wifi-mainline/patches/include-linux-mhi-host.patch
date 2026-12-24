@@ -1,0 +1,319 @@
+--- a/sys/compat/linuxkpi/common/include/linux/device.h
++++ b/sys/compat/linuxkpi/common/include/linux/device.h
+@@ -87,9 +87,12 @@
+ 	int (*runtime_idle)(struct device *dev);
+ };
+ 
++struct bus_type;
+ struct device_driver {
+ 	const char	*name;
+ 	const struct dev_pm_ops *pm;
++	const struct bus_type *bus;
++	struct module *owner;
+ 	const struct of_device_id *of_match_table;
+ 
+ 	void (*shutdown) (struct device *);
+@@ -126,6 +129,12 @@
+ 	unsigned int	irq_end;
+ 	const struct attribute_group **groups;
+ 	struct fwnode_handle *fwnode;
++	const struct bus_type *bus;
++	unsigned int lx_refs;
++	bool lx_registered;
++	char lx_name[64];
++	struct list_head lx_children;
++	struct list_head lx_sibling;
+ 	struct device_node *of_node;	/* the device's node of the device tree */
+ 	struct cdev	*backlight_dev;
+ 	struct backlight_device	*bd;
+@@ -194,19 +203,19 @@
+ 		_CLASS_ATTR_STRING(_name, _mode, _str)
+ 
+ #define	dev_printk(lvl, dev, fmt, ...)					\
+-    device_printf((dev)->bsddev, fmt, ##__VA_ARGS__)
++    printf(fmt, ##__VA_ARGS__)
+ 
+-#define	dev_emerg(dev, fmt, ...)	device_printf((dev)->bsddev, fmt, ##__VA_ARGS__)
+-#define	dev_alert(dev, fmt, ...)	device_printf((dev)->bsddev, fmt, ##__VA_ARGS__)
+-#define	dev_crit(dev, fmt, ...)		device_printf((dev)->bsddev, fmt, ##__VA_ARGS__)
+-#define	dev_err(dev, fmt, ...)		device_printf((dev)->bsddev, fmt, ##__VA_ARGS__)
+-#define	dev_warn(dev, fmt, ...)		device_printf((dev)->bsddev, fmt, ##__VA_ARGS__)
+-#define	dev_notice(dev, fmt, ...)	device_printf((dev)->bsddev, fmt, ##__VA_ARGS__)
+-#define	dev_info(dev, fmt, ...)		device_printf((dev)->bsddev, fmt, ##__VA_ARGS__)
++#define	dev_emerg(dev, fmt, ...)	printf(fmt, ##__VA_ARGS__)
++#define	dev_alert(dev, fmt, ...)	printf(fmt, ##__VA_ARGS__)
++#define	dev_crit(dev, fmt, ...)		printf(fmt, ##__VA_ARGS__)
++#define	dev_err(dev, fmt, ...)		printf(fmt, ##__VA_ARGS__)
++#define	dev_warn(dev, fmt, ...)		printf(fmt, ##__VA_ARGS__)
++#define	dev_notice(dev, fmt, ...)	printf(fmt, ##__VA_ARGS__)
++#define	dev_info(dev, fmt, ...)		printf(fmt, ##__VA_ARGS__)
+ #define	dev_dbg(dev, fmt, ...)		do { } while (0)
+ 
+ #define	dev_WARN(dev, fmt, ...)	\
+-    device_printf((dev)->bsddev, "%s:%d: " fmt, __func__, __LINE__, ##__VA_ARGS__)
++    printf("%s:%d: " fmt, __func__, __LINE__, ##__VA_ARGS__)
+ 
+ #define	dev_WARN_ONCE(dev, condition, fmt, ...) do {		\
+ 	static bool __dev_WARN_ONCE;				\
+@@ -214,7 +223,7 @@
+ 	if (unlikely(__ret_warn_on)) {				\
+ 		if (!__dev_WARN_ONCE) {				\
+ 			__dev_WARN_ONCE = true;			\
+-			device_printf((dev)->bsddev, "%s:%d: " fmt, __func__, __LINE__, ##__VA_ARGS__); \
++			printf("%s:%d: " fmt, __func__, __LINE__, ##__VA_ARGS__); \
+ 		}						\
+ 	}							\
+ } while (0)
+@@ -343,14 +352,15 @@
+ 	dev->driver_data = data;
+ }
+ 
++struct device *lx_get_device(struct device *dev);
++void lx_put_device(struct device *dev);
++void lx_device_initialize(struct device *dev);
++int lx_device_add(struct device *dev);
++void lx_device_del(struct device *dev);
+ static inline struct device *
+ get_device(struct device *dev)
+ {
+-
+-	if (dev)
+-		kobject_get(&dev->kobj);
+-
+-	return (dev);
++	return (lx_get_device(dev));
+ }
+ 
+ static inline char *
+@@ -367,15 +377,14 @@
+ 	return (false);
+ }
+ 
+-#define	dev_set_name(_dev, _fmt, ...)					\
+-	kobject_set_name(&(_dev)->kobj, (_fmt), ##__VA_ARGS__)
++#define	dev_set_name(_dev, _fmt, ...) \
++	(snprintf((_dev)->lx_name, sizeof((_dev)->lx_name), (_fmt), ##__VA_ARGS__), \
++	 ((_dev)->kobj.name = (_dev)->lx_name), 0)
+ 
+ static inline void
+ put_device(struct device *dev)
+ {
+-
+-	if (dev)
+-		kobject_put(&dev->kobj);
++	lx_put_device(dev);
+ }
+ 
+ struct class *lkpi_class_create(const char *name);
+@@ -423,49 +432,13 @@
+ static inline void
+ device_initialize(struct device *dev)
+ {
+-	device_t bsddev = NULL;
+-	int unit = -1;
+-
+-	if (dev->devt) {
+-		unit = MINOR(dev->devt);
+-		bsddev = devclass_get_device(dev->class->bsdclass, unit);
+-		dev->bsddev_attached_here = false;
+-	} else if (dev->parent == NULL) {
+-		bsddev = devclass_get_device(dev->class->bsdclass, 0);
+-		dev->bsddev_attached_here = false;
+-	} else {
+-		dev->bsddev_attached_here = true;
+-	}
+-
+-	if (bsddev == NULL && dev->parent != NULL) {
+-		bsddev = device_add_child(dev->parent->bsddev,
+-		    dev->class->kobj.name, unit);
+-	}
+-
+-	if (bsddev != NULL)
+-		device_set_softc(bsddev, dev);
+-
+-	dev->bsddev = bsddev;
+-	MPASS(dev->bsddev != NULL);
+-	kobject_init(&dev->kobj, &linux_dev_ktype);
+-
+-	spin_lock_init(&dev->devres_lock);
+-	INIT_LIST_HEAD(&dev->devres_head);
++	lx_device_initialize(dev);
+ }
+ 
+ static inline int
+ device_add(struct device *dev)
+ {
+-	if (dev->bsddev != NULL) {
+-		if (dev->devt == 0)
+-			dev->devt = makedev(0, device_get_unit(dev->bsddev));
+-	}
+-	kobject_add(&dev->kobj, &dev->class->kobj, dev_name(dev));
+-
+-	if (dev->groups)
+-		return (sysfs_create_groups(&dev->kobj, dev->groups));
+-
+-	return (0);
++	return (lx_device_add(dev));
+ }
+ 
+ static inline void
+@@ -492,79 +465,29 @@
+ static inline bool
+ device_is_registered(struct device *dev)
+ {
+-
+-	return (dev->bsddev != NULL);
++	return (dev->lx_registered);
+ }
+ 
+ static inline int
+ device_register(struct device *dev)
+ {
+-	device_t bsddev = NULL;
+-	int unit = -1;
+-
+-	if (device_is_registered(dev))
+-		goto done;
+-
+-	if (dev->devt) {
+-		unit = MINOR(dev->devt);
+-		bsddev = devclass_get_device(dev->class->bsdclass, unit);
+-		dev->bsddev_attached_here = false;
+-	} else if (dev->parent == NULL) {
+-		bsddev = devclass_get_device(dev->class->bsdclass, 0);
+-		dev->bsddev_attached_here = false;
+-	} else {
+-		dev->bsddev_attached_here = true;
+-	}
+-	if (bsddev == NULL && dev->parent != NULL) {
+-		bsddev = device_add_child(dev->parent->bsddev,
+-		    dev->class->kobj.name, unit);
+-	}
+-	if (bsddev != NULL) {
+-		if (dev->devt == 0)
+-			dev->devt = makedev(0, device_get_unit(bsddev));
+-		device_set_softc(bsddev, dev);
+-	}
+-	dev->bsddev = bsddev;
+-done:
+-	kobject_init(&dev->kobj, &linux_dev_ktype);
+-	kobject_add(&dev->kobj, &dev->class->kobj, dev_name(dev));
+-
+-	sysfs_create_groups(&dev->kobj, dev->class->dev_groups);
+-
+-	return (0);
++	lx_device_initialize(dev);
++	return (lx_device_add(dev));
+ }
+ 
+ static inline void
+ device_unregister(struct device *dev)
+ {
+-	device_t bsddev;
+-
+-	sysfs_remove_groups(&dev->kobj, dev->class->dev_groups);
+-
+-	bsddev = dev->bsddev;
+-	dev->bsddev = NULL;
+-
+-	if (bsddev != NULL && dev->bsddev_attached_here) {
+-		bus_topo_lock();
+-		device_delete_child(device_get_parent(bsddev), bsddev);
+-		bus_topo_unlock();
++	if (dev && dev->lx_registered) {
++		lx_device_del(dev);
++		lx_put_device(dev);
+ 	}
+-	put_device(dev);
+ }
+ 
+ static inline void
+ device_del(struct device *dev)
+ {
+-	device_t bsddev;
+-
+-	bsddev = dev->bsddev;
+-	dev->bsddev = NULL;
+-
+-	if (bsddev != NULL && dev->bsddev_attached_here) {
+-		bus_topo_lock();
+-		device_delete_child(device_get_parent(bsddev), bsddev);
+-		bus_topo_unlock();
+-	}
++	lx_device_del(dev);
+ }
+ 
+ static inline void
+--- a/sys/compat/linuxkpi/common/include/linux/kobject.h
++++ b/sys/compat/linuxkpi/common/include/linux/kobject.h
+@@ -158,16 +158,10 @@
+ int	kobject_init_and_add(struct kobject *kobj, const struct kobj_type *ktype,
+ 	    struct kobject *parent, const char *fmt, ...);
+ 
+-static __inline void
++static __inline int
+ kobject_uevent_env(struct kobject *kobj, int action, char *envp[])
+ {
+-
+-	/*
+-	 * iwlwifi(4) sends an INACCESSIBLE event when it detects that the card
+-	 * (pice endpoint) is gone and it attempts a removal cleanup.
+-	 * Not sure if we do anything related to udev/sysfs at the moment or
+-	 * need a shortcut or simply ignore it (for now).
+-	 */
++	(void)kobj; (void)action; (void)envp; return (0);
+ }
+ 
+ void	kset_init(struct kset *kset);
+--- a/sys/compat/linuxkpi/common/include/linux/sysfs.h
++++ b/sys/compat/linuxkpi/common/include/linux/sysfs.h
+@@ -178,16 +178,7 @@
+ static inline int
+ sysfs_create_file(struct kobject *kobj, const struct attribute *attr)
+ {
+-	struct sysctl_oid *oid;
+-
+-	oid = SYSCTL_ADD_OID(NULL, SYSCTL_CHILDREN(kobj->oidp), OID_AUTO,
+-	    attr->name, CTLTYPE_STRING|CTLFLAG_RW|CTLFLAG_MPSAFE, kobj,
+-	    (uintptr_t)attr, sysctl_handle_attr, "A", "");
+-	if (!oid) {
+-		return (-ENOMEM);
+-	}
+-
+-	return (0);
++	(void)kobj; (void)attr; return (0);
+ }
+ 
+ static inline struct kobject *
+@@ -237,9 +228,7 @@
+ static inline void
+ sysfs_remove_file(struct kobject *kobj, const struct attribute *attr)
+ {
+-
+-	if (kobj->oidp)
+-		sysctl_remove_name(kobj->oidp, attr->name, 1, 1);
++	(void)kobj; (void)attr;
+ }
+ 
+ static inline void
+--- a/sys/compat/linuxkpi/common/include/linux/slab.h
++++ b/sys/compat/linuxkpi/common/include/linux/slab.h
+@@ -239,14 +239,15 @@
+ static inline void *
+ __vmalloc(size_t size, gfp_t flags, int other)
+ {
+-	return (malloc(size, M_KMALLOC, linux_check_m_flags(flags)));
++	(void)other;
++	return (lkpi_kvmalloc(size, flags));
+ }
+ 
+ static inline void *
+ __vmalloc_node(size_t size, gfp_t flags, int node)
+ {
+-	return (malloc_domainset(size, M_KMALLOC,
+-	    linux_get_vm_domain_set(node), linux_check_m_flags(flags)));
++	(void)node;
++	return (lkpi_kvmalloc(size, flags));
+ }
+ 
+ static inline void *

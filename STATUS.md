@@ -1,3 +1,11 @@
+## 2026-12-24 B4 最小 MHI 對齊 M0：標準 Linux MHI host 編進舊 `ath12k.o`（主機編譯通過；未鏈入最終內核／未上機）
+
+- 依 `EXPLORATION-20261224.md` 的最小路線，新增 `haotian-port/wifi-mainline/`（`apply_kernel.py`、`lx_mhi.c/.h`、`lx_mhi_compat.h`、`patches/include-linux-mhi-host.patch`、`test_apply_kernel.py`）：`tools/mk-ath12k.sh` 從既有鎖定 Linux 7.0.14 tarball 解出並編譯標準 `drivers/bus/mhi/host/{init,main,pm,boot}.c`，`lx_pci.c` 僅對 PEACH 改用 `lx_mhi_power_up/down`（使用 Mainline 的 `ath12k_wifi7_mhi_config_wcn7850`，K90 保留舊路徑），並以 `annibale_qrtr` bridge 接 IPCR QRTR；`mhi_pcie_radio_file()` 增 `amss.bin`→`amss20.bin` 映射。
+- 主機驗證：`test_apply_kernel.py` 3 tests OK；在測試樹以全新解壓的 Linux/FreeBSD 源碼執行 `mk-ath12k.sh` 成功產出 `ath12k.o`（33 driver files、643,666 B 代碼／資料、僅既有 `ath12k_wifi7_pci_init` stub，含 `mhi_register_controller`/`mhi_prepare_for_power_up`/`mhi_sync_power_up`/`mhi_prepare_for_transfer`/`mhi_queue_buf`/`lx_mhi_power_up`）。證據見 [m0-host-mhi.md](haotian-port/wifi-mainline/evidence/20261224/m0-host-mhi.md)。
+- **B4 仍為未通過、未上機**；且現行 `kernel.yml` 階段 3a 會把最終內核的 Wi-Fi 物件換成 `unixnu-ath12k.o`，因此本 M0 的 CI 步驟只做主機編譯檢查，要跑 M1 實機需另產出仍鏈舊 `ath12k.o` 的 payload（待決策）。
+
+---
+
 ## 2026-12-24 對齊 Mainline 與 iola1999/hackios-xnu-kernel 的 Wi-Fi 路線探索（只讀，不改內核／未上機）
 
 - **B4 維持未通過**（基線 `b24f07fc`／內核 `f1ede8bd`）。對照 `anfishes/XiaoMi15pro-Mainline@8e983ef`、`yzddmr6/linux-sm8750-piano@piano/dev@7f8d6be`（Linux 7.2.15）與 `iola1999/hackios-xnu-kernel@ce620f8`（比本機 base 只多 1 個 graphics 提交，Wi-Fi 無更新）後，確認 Mainline 在 WCN7860 的關鍵是完整 Linux MHI host＋QRTR/QMI＋mac80211/cfg80211/wpa_supplicant；其 `wifi7/pci.c`／`hw.c`／`hal.c` 已有 `0x110e` WCN7860 條目（我們 `0004` 已回移大部分），但 Mainline `qmi.c` **沒有** TME-Lite `0x5B` 且用 `qdss.cfg`，對齊時必須保留 `0004` 的 TME-Lite／Android 韌體映射，不能整包照抄。

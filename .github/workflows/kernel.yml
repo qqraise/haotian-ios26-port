@@ -168,6 +168,15 @@ jobs:
           python3 haotian-port/wifi-peach-20261215/test_boot_split.py work/kernel
           python3 haotian-port/wifi-peach-20261215/test_mhi_layout.py work/kernel
 
+      - name: Align PEACH Wi-Fi with standard Linux MHI host (M0 mainline overlay; host build only)
+        run: |
+          set -eux
+          python3 haotian-port/wifi-mainline/test_apply_kernel.py
+          python3 haotian-port/wifi-mainline/apply_kernel.py work/kernel
+          cd work/kernel
+          bash tools/mk-ath12k.sh
+          shasum -a 256 xnu-deps/build/ath12k/out/ath12k.o
+
       - name: 缓存 UniXNU Ath12kWifi 组件源码
         uses: actions/cache@v4
         with:
