@@ -21,7 +21,48 @@ def main():
     assert build_component.MIRROR == "https://mirrors.tuna.tsinghua.edu.cn/git/linux-stable.git"
     assert build_component.KERNELORG.endswith("/stable/linux.git")
     assert build_component.BUILD_SCRIPT == "scripts/build-ath12k-wifi.py"
+    assert build_component.APPLY_PEACH.is_file()
+    assert "ATH12K_PEACH_HOOK" in build_component.PREPARE_HOOK
+    assert "out/ath12k-src" in build_component.PREPARE_HOOK
+    assert build_component.PREPARE_ANCHOR in build_component.PREPARE_HOOK
+    assert build_component.CRYPTO_SOURCE == "src/nw_crypto.c"
     assert kernel_target.TRIPLE == "arm64-apple-ios17.0"
+
+    # prepare.sh hook must refuse a missing or duplicated anchor.
+    with tempfile.TemporaryDirectory() as temp:
+        module = Path(temp)
+        (module / "tools").mkdir()
+        prep = module / "tools/prepare.sh"
+        prep.write_text("echo before\n" + build_component.PREPARE_ANCHOR + "echo after\n")
+        build_component.install_prepare_hook(module)
+        text = prep.read_text()
+        assert build_component.PREPARE_HOOK in text
+        build_component.install_prepare_hook(module)
+        assert prep.read_text() == text
+        prep.write_text("nothing here\n")
+        try:
+            build_component.install_prepare_hook(module)
+            raise AssertionError("missing prepare.sh anchor was accepted")
+        except SystemExit:
+            pass
+
+    # The WPA2 crypto source is added to the pinned module's source list once.
+    with tempfile.TemporaryDirectory() as temp:
+        module = Path(temp)
+        (module / "tools").mkdir()
+        sources = module / "tools/sources.txt"
+        sources.write_text("src/nw_control_wire.c\nsrc/nw_wifi.c\n")
+        build_component.install_supplicant_crypto(module)
+        text = sources.read_text()
+        assert "src/nw_control_wire.c\nsrc/nw_crypto.c\nsrc/nw_wifi.c\n" == text
+        build_component.install_supplicant_crypto(module)
+        assert sources.read_text() == text
+        sources.write_text("src/nw_wifi.c\n")
+        try:
+            build_component.install_supplicant_crypto(module)
+            raise AssertionError("missing source-list anchor was accepted")
+        except SystemExit:
+            pass
 
     # A checkout whose HEAD is not the reviewed commit is refused: reverting
     # the pin (or checking out anything else) fails this stage.
@@ -48,6 +89,7 @@ def main():
         print("PASS pinned commits, mirror, TRIPLE and build-script anchors")
     else:
         print("PASS pinned commits, mirror and TRIPLE (build script not present for anchor check)")
+    print("PASS WCN7860 prepare hook anchors and rejection")
 
 
 if __name__ == "__main__":

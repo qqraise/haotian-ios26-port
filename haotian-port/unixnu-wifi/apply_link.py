@@ -38,6 +38,24 @@ mhi_pcie_radio_boot(void)
 {
 	extern int unixnu_wifi_board_start(void);
 	extern void unixnu_wifi_sta_attach(void);
+	extern bool mhi_pcie_radio_prepare(const struct mhi_pcie_card *card);
+	int err;
+
+	if (!mhi_pcie_radio_prepare(&radio_card)) {
+		return EIO;
+	}
+	err = unixnu_wifi_board_start();
+	if (!err) {
+		unixnu_wifi_sta_attach();
+	}
+	return err;
+}
+"""
+BOOT_NEW_OLD = """int
+mhi_pcie_radio_boot(void)
+{
+	extern int unixnu_wifi_board_start(void);
+	extern void unixnu_wifi_sta_attach(void);
 	int err = unixnu_wifi_board_start();
 
 	if (!err) {
@@ -87,12 +105,18 @@ mhi_pcie_radio_boot(void)
     for mhi in (root / "xnu/files/bsd/dev/mhi/mhi_pcie.c",
                 root / "xnu-src/xnu-12377.121.6/bsd/dev/mhi/mhi_pcie.c"):
         text = mhi.read_text()
+        changed = False
         if "unixnu_wifi_sta_attach" not in text:
             anchor = old_boot if old_boot in text else BOOT_ANCHOR
             text = replace_once(text, anchor, BOOT_NEW)
-            mhi.write_text(text)
+            changed = True
+        elif "mhi_pcie_radio_prepare" not in text:
+            text = replace_once(text, BOOT_NEW_OLD, BOOT_NEW)
+            changed = True
         if STEP10_ANCHOR in text:
             text = replace_once(text, STEP10_ANCHOR, STEP10_NEW)
+            changed = True
+        if changed:
             mhi.write_text(text)
     dest = root / "xnu-deps/build/unixnu-wifi/out/unixnu-ath12k.o"
     dest.parent.mkdir(parents=True, exist_ok=True)
