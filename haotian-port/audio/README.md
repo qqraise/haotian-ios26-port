@@ -144,8 +144,13 @@ test: `python3 haotian-port/audio/test_identity.py`. On device `audio-d27-run1`
 logged `VA Init Status: 0`, connected `Speaker`, `route: 1 output`,
 `AudioQueueStart 0`, system PCM through the protected feeder (`PCM drained:
 sent 589 done 589 ... completion_error 0`), and dual amplifiers returned to
-standby. The D84AP/AID8023 notes below describe the earlier system image and
-are kept as history. Evidence: [d27-identity-route.md](evidence/20261224/d27-identity-route.md).
+standby. The clean production image (`ramdisk-audio-d27.apfs` `bbaa09e3…`,
+`payload-audio-d27-final.bin` `0f43c130…`) repeated the route and PCM drain
+(`sent 957 done 957`, 110 s, `android_restored: true`) and confirmed all four
+artwork probe queries return `iPhone 14`. Settings ringtone audibility awaits
+user confirmation. The D84AP/AID8023 notes below describe the earlier system
+image and are kept as history. Evidence:
+[d27-identity-route.md](evidence/20261224/d27-identity-route.md).
 
 The verbose routing capture identifies the current profile as iPhone10,3 /
 D22AP. VirtualAudio discovers the connected Speaker HAL port, but reports

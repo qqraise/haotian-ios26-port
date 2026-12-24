@@ -65,10 +65,40 @@ haudio: dual protected amplifiers standby
 
 `audio-d27-run1` used the debug shim with a transposed initial numeric literal
 (`0x51467f55`, so PlatformUtilities logged `ProductID to int is: 0` / not handled);
-the production shim and clean payload use the table-derived value `0x557f4651`.
-The audio route itself already came up and played system PCM in that run.
-The clean final payload is built from the corrected shim for the audible
-Settings-ringtone confirmation.
+VirtualAudio's 23G90 table maps the corrected `0x557f4651` to internal ProductID 17.
+The production shim and clean payload use the corrected value.
+
+## Clean production artifact device run (`audio-d27-final-run1`, 110 s)
+
+Artifacts listed in the table above (`ramdisk-audio-d27.apfs` bbaa09e3…,
+`payload-audio-d27-final.bin` 0f43c130…) were booted with monitor
+(`survived_seconds: 110`, `result_after_stop: returned 1441823 0`,
+`android_restored: true`), using the standard non-diagnostic RAM image (no
+`OS_ACTIVITY_DT_MODE`). Selected lines from
+`.tmp/local-inputs/work/audio-d27-final-run1/final.log`:
+
+```
+annibale: audio config: donor AcousticID 8008 enabled
+annibale: audio identity: iPhone14,7 / D27AP / MG 0x557f4651 ready
+mg_test: ProductType = ... {contents = "iPhone14,7"}
+mg_test: AcousticID = ... {value = +8008, type = kCFNumberSInt32Type}
+mg_test: MGGetProductType() = 0x557f4651
+artwork_probe: direct/bulk/hashed direct/hashed bulk ArtworkDeviceProductDescription=iPhone 14 verified=1
+annibale: audio config: missing audio node bridged to product entry
+sound_test: route: 1 output, volume 0.50
+sound_test: route:   Speaker ... (Speaker)
+sound_test: route: the system's output context is there, 1 device
+sound_test: phase=queue-start event=end ... status=0
+haudio: dual protected amplifiers playing
+annibale-audio: 5.24 s written at 46128 frames a second, 0.87 s of it sound, peak 16% of full scale
+daudio: PCM drained: sent 957 done 957 backlog 0 inflight 0 completion_error 0
+haudio: dual protected amplifiers standby
+```
+
+This confirms the production identity build, route 1 Speaker output, AudioQueue
+start status 0, and protected system PCM delivery on the device. The remaining
+acceptance level is the user listening to Settings > Sounds & Haptics ringtone
+preview.
 
 ## Status
 - `主機測試`: `test_identity.py` 2/2, `test_audio_mount.py`, build script signed.
