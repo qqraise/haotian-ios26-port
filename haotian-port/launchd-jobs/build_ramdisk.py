@@ -59,24 +59,22 @@ SENSOR_REQUIRED = (
     "odm/etc/sensors/config/json.lst",
 )
 # Directories the ADSP apps_std / TFTP sensor paths expect on the writable data volume.
-# The config files themselves stay in /fw/<android-relative-path> and are served read-only
-# by the kernel's existing TFTP fallback (/fw in annibale_tftp.inc); no vendor blob is put in
-# the RAM disk's persistent data volume or in git.
+# The config files themselves stay in /fw/<android-relative-path> (in the RAM image mounted at
+# /annibale after the flash-root switch) and are read through the existing TFTP fallback
+# (/fw in annibale_tftp.inc) and through the vendor/odm symlinks below for FastRPC apps_std;
+# no vendor blob is put in the RAM disk's persistent data volume or in git.
+# persist stays a real writable tree; its top-level calibration files are seeded by init from /fw
+# (etc/var.skel 'f' lines) so apps_std sees the phone's own calibration.
 SENSOR_SKELETON = [
     "d\t755\t0\t0\t/private/var/annibale",
-    "d\t755\t0\t0\t/private/var/annibale/vendor",
-    "d\t755\t0\t0\t/private/var/annibale/vendor/etc",
-    "d\t755\t0\t0\t/private/var/annibale/vendor/etc/sensors",
-    "d\t755\t0\t0\t/private/var/annibale/vendor/etc/sensors/config",
-    "d\t755\t0\t0\t/private/var/annibale/odm",
-    "d\t755\t0\t0\t/private/var/annibale/odm/etc",
-    "d\t755\t0\t0\t/private/var/annibale/odm/etc/sensors",
-    "d\t755\t0\t0\t/private/var/annibale/odm/etc/sensors/config",
+    "l\t/annibale/fw/vendor\t/private/var/annibale/vendor",
+    "l\t/annibale/fw/odm\t/private/var/annibale/odm",
     "d\t755\t0\t0\t/private/var/annibale/persist",
     "d\t755\t0\t0\t/private/var/annibale/persist/sensors",
     "d\t755\t0\t0\t/private/var/annibale/persist/sensors/registry",
     "d\t755\t0\t0\t/private/var/annibale/persist/sensors/registry/registry",
 ]
+SENSOR_PERSIST_PREFIX = "mnt/vendor/persist/sensors/"
 SENSOR_MAX_BYTES = 64 * 1024 * 1024
 SENSOR_FILE_MAX_BYTES = 16 * 1024 * 1024
 SKELETON_LIMIT = 16384                      # init_mount.inc: static char skeleton[16384], read once
@@ -123,11 +121,30 @@ def extract(volume, tree):
     return before, manifest
 
 
+def sensor_skeleton(sensors):
+    """var.skel lines for the sensor tree: symlink read-only roots, seed persist calibration."""
+    lines = list(SENSOR_SKELETON)
+    for rel in sorted(sensors):
+        if not rel.startswith(SENSOR_PERSIST_PREFIX):
+            continue
+        name = rel[len(SENSOR_PERSIST_PREFIX):]
+        if "/" not in name:
+            lines.append(f"f\t644\t0\t0\t/private/var/annibale/persist/sensors/{name}\t/fw/{rel}")
+    return lines
+
+
 def add_skeleton(path, wanted):
     """Lines the template lacks, by their target; returns those added."""
     text = path.read_text()
-    have = {line.split("\t")[4] for line in text.splitlines() if line[:2] in ("d\t", "f\t") and line.count("\t") >= 4}
-    added = [line for line in wanted if line.split("\t")[4] not in have]
+    have = set()
+    for line in text.splitlines():
+        fields = line.split("\t")
+        if fields[0] in ("d", "f") and len(fields) >= 5:
+            have.add(fields[4])
+        elif fields[0] == "l" and len(fields) == 3:
+            have.add(fields[2])
+    added = [line for line in wanted
+             if (line.split("\t")[2] if line.startswith("l\t") else line.split("\t")[4]) not in have]
     if added:
         text += ("" if text.endswith("\n") else "\n") + "\n".join(added) + "\n"
         if len(text.encode()) >= SKELETON_LIMIT:
@@ -231,7 +248,7 @@ def build(args):
                 sensor_paths.add("/" + "/".join(parts[:end]))
         skeleton = add_skeleton(tree / "etc/var.skel",
                                 SKELETON + (WIFI_SKELETON if firmware else []) +
-                                (SENSOR_SKELETON if sensors else []))
+                                (sensor_skeleton(sensors) if sensors else []))
 
         listing = Path(directory) / "manifest.tsv"
         listing.write_text("\n".join(manifest.values()) + "\n")

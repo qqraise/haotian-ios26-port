@@ -6,7 +6,7 @@
 
 ## 1. 現在的狀態
 
-能用：桌面、GPU、觸控點擊與滑動、120 Hz、亮度與鎖屏、`/private/var` 持久保存、電量讀取、按鍵、音樂、相簿、電話、圖示拖曳、備忘錄繪圖、截圖、喇叭 T/B 兩聲道（測試音已由用戶確認）。身份 `v57` 已通過 180 s 實機日誌驗證（UI 外觀尚未另拍截圖）。
+能用：桌面、GPU、觸控點擊與滑動、120 Hz、亮度與鎖屏、`/private/var` 持久保存、電量讀取、按鍵、音樂、相簿、電話、圖示拖曳、備忘錄繪圖、截圖、喇叭 T/B 兩聲道（測試音已由用戶確認）。身份 `v57` 已通過 180 s 實機日誌驗證（UI 外觀尚未另拍截圖）。感測器（ADSP SSC：加速度計／環境光／接近）已通過 60 s 實機日誌（`c2-sensor-run3`，見下）。
 
 | 問題 | 原因 | 修復狀態 |
 |---|---|---|
@@ -16,7 +16,7 @@
 | Wi-Fi（B4） | 硬件／固件／板級檔已確認正確；固件在 MHI step 8 固定點斷言進 RDDM（EE=3，`ERRDBG2/3=0xcafecace`），`channel 20: no answer`；K90 附帶的手寫 MHI＋臨時 ath12k 相容層有架構缺陷 | **未通過**：開關點不動；輪次 A／B（`pcie_ipcr64=1`）逐字相同；候選 1（無 `firmware-2.bin`）與候選 2（原廠 MHI 欄位已等價）已排除；方案 A 第一步（單獨移植 UniXNU QMI MLO／按需 DDR TLV）兩次上機均卡 Apple logo／75% 無日誌，補丁已回退（`aa67d0d`），基線 `b24f07fc`（`f1ede8bd`）180 s 全存活、step 8 仍 SYS_ERR。另並行開發完整 UniXNU 棧（`haotian-port/unixnu-wifi/` 階段 0–3c 已本地 CI 編譯＋主機測試；`wifi-mainline/` M0 僅 host 編譯），**均未完成 B4 實機驗收** |
 | 藍牙（B5） | 內核只找 K90 的韌體名；haotian 實際為 WCN7861/Peach v2（0x110e），`_a` 的 `bluetooth_a` 為 `brh*` 套件 | **已通過（實機日誌）**：本地 CI 內核 `a7ffe6e4…`＋`ramdisk-wifi-peri.apfs`（`682aab77…`）＋`payload-b5-final.bin`（`6dd1620f…`）完成 PERI `GET_VERSION`→8 Mbps ACK→`brhperifw20.tlv`/`brhperinv20.bin`→PERI reset→`tmel_peach_20.elf`→ACTIVATE BT→`brhbtfw20.tlv`/`brhbtnv20.bin`→HCI reset→LE scan，日誌出現 `bt: done: … 29 LE devices in 10 s`，`android_restored: true`。見 `haotian-port/bluetooth/evidence/20261224/b5-device-run.md`；iOS `bluetoothd`（`bt=4`）用戶態仍未做 |
 | 身份 `v57`（C1） | 系統盤是 iPhone 17（V57AP），loader 預設身份為 iPhone X（D22） | **實機日誌驗證（2026-12-24）**：`build_payload.py --identity v57` 新增明確選項（預設仍 forbids identity），`TestBuildPayloadIdentity` 3 項通過；`c1-v57-run2` 完整 180 s，日誌出現 `identity v57`／`V57AP`／`Darwin 25.6.0 iPhone18,3`、`Misconfigured` 0 次、無 panic/hang、B3 兩聲道測試音正常、Android `_a` 恢復。UI 目視外觀可另行補拍。見 `haotian-port/persist-var/evidence/20261224/c1-v57-run2.md` |
-| 感測器（C2） | 缺 4 GB 以下記憶體與本機設定檔；ADSP 在線但 `sensors-ssc` SUID count=0 | **host 準備完成，未上機**：`build_ramdisk.py --sensors-dir` 把本機 508 檔感測器樹以 `/fw/<Android 相對路徑>` 放入 RAM 盤（既有 `annibale_tftp.inc::tftp_try_adsp_readonly()` 只讀 fallback），並在 `etc/var.skel` 建立 `/private/var/annibale/...` 目錄，未改內核；主機實際打包 `ramdisk-sensors-host-test.apfs`（`398bd67d…`，含本機校準只留 `.tmp`）成功，`test_restore_jobs.py <mkapfs.py>` 7 tests OK。見 `haotian-port/sensors/README.md`／`haotian-port/sensors/evidence/20261224/host-staging.md` |
+| 感測器（C2） | 缺 4 GB 以下記憶體與本機設定檔；ADSP 在線但 `sensors-ssc` SUID count=0 | **實機日誌通過（2026-12-24）**：`build_ramdisk.py --sensors-dir` 把本機 508 檔感測器樹以 `/fw/<Android 相對路徑>` 放入 RAM 盤（TFTP fallback），並在 `etc/var.skel` 建立可寫 `/private/var/annibale/persist/...`、symlink `/private/var/annibale/{vendor,odm}`→`/annibale/fw/...`、以 `f` 行複製 14 個 persist 頂層校準檔（未改內核）；`ramdisk-sensors-fw3.apfs` `5dc5d059…`＋`payload-c2-sensors3.bin` `10193f0b…`（`pcie=10`）`c2-sensor-run3` 60 s：SUID `registry`/`accel`/`ambient_light`/`proximity` 均 `count=1`、三者訂閱 err=0，收到 `accel #1..#1800`（`z=-9777 mm/s²`）、`ambient_light lux=0`、`proximity near=0`，`input26` 註冊 ALS 並 dispatch proximity/ALS；`android_restored: true`。殘留 `apps_std` ext 33 (ftrunc/frename) ENOSYS 未阻塞。見 `haotian-port/sensors/README.md`／`haotian-port/sensors/evidence/20261224/c2-sensor-success.md` |
 | 振動、相機、行動網路 | 沒有對應驅動 | 未做 |
 
 工作分支 `work/ios26-stabilize`（已推送至 origin 與 CI 臨時倉庫 `qqraise/haotian-ios26-ci-tmp`；舊的 `haotian-fix-20261217` 是初始修復分支）。各驅動細節見 `haotian-port/DRIVERS-20261217.md`，最新進度見 `STATUS.md` 第一段。
@@ -69,10 +69,10 @@
 | B4 | Wi-Fi | 是 | 能在設定裡連上網路並開網頁 | **未通過**：基線 `f1ede8bd`／`b24f07fc` step 8 RDDM；方案 A 第一步已回退；完整 UniXNU 棧階段 0–3c 已編譯/主機測試、`wifi-mainline` M0 host 編譯，未完成實機驗收 |
 | B5 | 藍牙掃描 | 是 | 日誌出現 `bt: done: … LE devices in 10 s` | **已通過（實機日誌）**：`b5-final-run1` PERI 全流程成功、29 LE devices in 10 s、Android 已恢復；iOS `bluetoothd`（`bt=4`）未做 |
 | C1 | 身份 `v57` | 是 | 見第 7 節 | **實機日誌通過（180 s）**：`v57`／`V57AP`／`iPhone18,3`、`Misconfigured` 0 次、B3 音訊正常；UI 外觀可另補目視截圖 |
-| C2 | 感測器 | 是 | 見第 7 節 | **host 準備完成、未上機**：`build_ramdisk.py --sensors-dir`＋`/private/var/annibale/...` 骨架；508 檔打包與 7 項測試通過；待手機空閒做唯讀核對與單變因實機輪 |
+| C2 | 感測器 | 是 | 見第 7 節 | **實機日誌通過（60 s）**：`ramdisk-sensors-fw3.apfs` `5dc5d059…`＋`payload-c2-sensors3.bin` `10193f0b…`；SUID 四類均 `count=1`、accel/ambient_light/proximity 訂閱 err=0，收到 accel 樣本與 ALS/prox 事件，`input26` dispatch；Android `_a` 恢復 |
 | C（觸控拖曳等） | 觸控拖曳、繪圖、截圖 | 是 | 見第 7 節 | 已在 B2 由用戶確認正常；若回歸再開 `haotian_input_trace=1` |
 
-B1、B2、B3、B5 已先後達成；B4 仍「未通過」；C1 已達日誌級驗收，C2 尚未上機。同一時間只有一個 AI 操作手機：目前有其他 session 在跑 B4 UniXNU 實驗（`b4-unixnu-*`），C2 上機前先確認手機空閒，且不要動其他 session 的未提交 B4 檔案。
+B1、B2、B3、B5 已先後達成；B4 仍「未通過」；C1、C2 已達實機日誌級驗收（C2 的 UI 自動旋轉/亮度外觀可再人工目視）。同一時間只有一個 AI 操作手機：目前有其他 session 在跑 B4 UniXNU 實驗（`b4-unixnu-*`），操作手機前先確認手機空閒，且不要動其他 session 的未提交 B4 檔案。
 
 ### A1 推送
 現已推送 `work/ios26-stabilize` 到 origin；內核 CI 另推送到 `qqraise/haotian-ios26-ci-tmp` 的同名分支（不推 `main`、不強制推）。完成後用 `git ls-remote` 核對。
@@ -163,6 +163,8 @@ RAM 盤用 `build_ramdisk.py --fw-dir` 加入本機 PEACH 固件（已是 `ramdi
 | `crus_calr.bin`（校準） | `c800d365`（本機專有） | 手機 `persist` 分區 `/audio/`，放在 `.tmp/local-inputs/audio-fw/` |
 | 感測器設定／校準樹 `.tmp/local-inputs/sensors/tree` | 508 檔，含本機校準（本機專有） | Android `_a` 唯讀取出（`vendor/etc/sensors` 5、`odm/etc/sensors` 77、`mnt/vendor/persist/sensors` 426）；**不可提交** |
 | `ramdisk-sensors-host-test.apfs` | `398bd67d`（本機專有，含校準） | C2 host 測試產物，只留 `.tmp`，不可提交 |
+| `ramdisk-sensors-fw3.apfs` | `5dc5d059`（本機專有，含校準） | C2 實機驗證 RAM 盤（508 sensor＋21 firmware；含 14 個 persist 種子）；只留 `.tmp`，不可提交 |
+| `payload-c2-sensors3.bin` | `10193f0b` | C2 實機驗證載荷（`--wifi --wifi-mac-file`，`pcie=10`、`--return-after 0`） |
 | 原廠 `launchd.plist`、`FeatureFlags/Domain/` | — | 手機上的 23G90 系統盤（A4）或用戶自己的 IPSW |
 | `mkapfs.py` | — | `iola1999/hackios-xnu-userland` 的 `tools/apfs/` |
 | PEACH Wi-Fi、藍牙韌體 | 取出時記錄 | 手機 `modem_a`（目前 `_a` 槽）、`bluetooth_a` |
@@ -193,7 +195,7 @@ done
 
 - **B3（已通過）**：T/B 兩聲道測試音已由用戶確認「可以了」、`AUDIO_IN_MAX` 診斷已取得；保留證據 `haotian-port/audio/evidence/20261224/input-poll.md`。iOS 設定試聽系統鈴聲仍因另一個 `AVAudioSession` route 0 outputs／`QueueStart -66680` 系統音頻路由缺口而無聲，屬獨立後續工作。
 - **B4 後續（未通過）**：不要再把 QMI MLO／按需 DDR TLV 補丁單獨移植；目前並行推進完整 UniXNU Ath12kWifi 棧（`haotian-port/unixnu-wifi/` 階段 0–3c 已本地 CI 編譯＋主機測試，尚未完成 B4 實機驗收；先前 `68710f90` 上機 10 秒內 loader `firmware-fault`，需先釐清板級 `nw_board` 空間越界或 loader/內核並發存取兩候選原因）或 `wifi-mainline/` M0（僅 host 編譯）。B4 維持「未通過、基線 `b24f07fc`」。操作手機前先確認無其他 AI 在使用。
-- **C2 感測器（host 完成，未上機）**：`build_ramdisk.py --sensors-dir` 已就緒，使用既有的 `/fw` read-only TFTP fallback 與 `/private/var/annibale/...` 目錄骨架，未改內核。下一步需等手機空閒：先從 Android `_a` 唯讀核對 `.tmp/local-inputs/sensors/tree` 與 active 槽一致；建 `ramdisk-services + fw + sensors` 的單變因載荷，保持 `pcie=10 pcie_power=1`，跑 180 s 觀察 `fastrpc: sensors session` 是否 attach、`sensors-ssc` SUID count 是否 >0；**不開** `sensors_hw_i2c=`、`sensors_probe=`、`sensors_scan=`，不動 GPIO36–39/48–51/74；`persist` 校準資料不提交。
+- **C2 感測器（實機日誌已通過）**：`build_ramdisk.py --sensors-dir` 已就緒；以 `/fw/<rel>`＋`etc/var.skel` 的 `/private/var/annibale/vendor|odm`→`/annibale/fw/...` symlink 與 persist 頂層校準檔 `f` 複製，未改內核。`c2-sensor-run3` 60 s（`payload-c2-sensors3.bin`、`ramdisk-sensors-fw3.apfs`、本地核心 `a7ffe6e4…`）：FastRPC sensors session 與 `apps_std` 讀本機設定成功；SUID 四類 `count=1`；`accel`、`ambient_light`、`proximity` 訂閱 err=0 且收到事件，`input26` ALS/prox dispatch 成功；`android_restored: true`。證據見 `haotian-port/sensors/evidence/20261224/c2-sensor-success.md`。**不開** `sensors_hw_i2c=`、`sensors_probe=`、`sensors_scan=`，不動 GPIO36–39/48–51/74；`persist` 校準資料不提交。殘留 `apps_std` ext 33 (ftrunc/frename) ENOSYS 非阻塞，另案可補。UI 自動旋轉／亮度外觀可再人工目視確認。
 - **C1 身份 `v57`（日誌級已通過）**：`c1-v57-run2` 180 s 存活、`identity v57`／`V57AP`／`Darwin 25.6.0 iPhone18,3`、`Misconfigured` 0 次、B3 音訊正常；設定頁/圖示/狀態列的人工目視外觀確認尚未另拍截圖，可在後續空檔補拍。
 - **觸控拖曳、繪圖、截圖**：B2 已由用戶確認正常；若之後回歸，再開 `haotian_input_trace=1`，不要先改觸控解碼。
 - **振動（CS40L26）、相機、行動網路**：各是獨立的移植工作，開工前先寫方案給用戶選。
@@ -214,6 +216,7 @@ done
 - 本機交叉編譯內核：正式版仍用雲端 CI；若依要求用本地 CI，本地工作樹必須補 `mc_ce_arm64.c` 的 `v0..v4` clobber（未提交），否則 `minicrypto: sha384 self-test failed` panic，勿把未補的本地核心上機。
 - 把系統鈴聲試聽無聲歸因 B3 功放：B3 兩聲道測試音已由用戶確認，系統鈴聲無聲是獨立的 `AVAudioSession` route 0 outputs／`QueueStart -66680` 系統音頻路由缺口。
 - 把感測器設定／校準檔提交進倉庫或放進映像外的地方：本機 `persist` 含校準，只留在 `.tmp/local-inputs/`，以 `build_ramdisk.py --sensors-dir` 打入暫存 RAM 盤。
+- 以為 FastRPC `apps_std` 可直接讀 `/fw` 或把 symlink 指向 `/fw`：flash-root 啟動時 VFS 沒有 `/fw`，必須指到 `/annibale/fw/vendor`、`/annibale/fw/odm`，persist 目錄保持可寫並以 `etc/var.skel` 的 `f` 行種子複製頂層校準檔；只建空目錄或指 `/fw` 會讓 `apps_std` 全回 ENOENT（見 `haotian-port/sensors/evidence/20261224/` 三輪證據）。
 - 處理 B4 時不要碰其他並行 session 的 `haotian-port/unixnu-wifi/`、`haotian-port/wifi-mainline/`、`haotian-port/wifi-unixnu/` 等未提交檔案，也不要與其他 AI 同時操作手機。
 
 ## 9. 回報格式

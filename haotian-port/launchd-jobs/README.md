@@ -72,9 +72,12 @@ python3 haotian-port/launchd-jobs/build_ramdisk.py \
   `vendor/etc/sensors/sns_reg_config`、`odm/etc/sensors/config/json.lst` 存在且非空；
 - 把檔案放到 RAM 盤 `/fw/<Android 相對路徑>`（由 kernel `annibale_tftp.inc` 既有的
   `tftp_try_adsp_readonly()` fallback 服務只讀請求，**不改內核**）；
-- 在資料卷 `etc/var.skel` 新增 `/private/var/annibale/{vendor,odm,persist}/...` 目錄，
-  讓 FastRPC `apps_std` 的 sensors session 可啟動；不把廠商/校準檔寫進 git 或映像外的地方。
+- 在資料卷 `etc/var.skel` 建立 `/private/var/annibale` 與可寫的 `persist/...` 目錄，並以 symlink
+  `/private/var/annibale/vendor`→`/annibale/fw/vendor`、`/private/var/annibale/odm`→`/annibale/fw/odm` 讓
+  FastRPC `apps_std` 的 `/vendor/`、`/odm/` 路徑讀到設定檔；`mnt/vendor/persist/sensors/` 頂層校準檔
+  以 `f` 行從 `/fw` 種子複製到可寫目錄（registry 解析輸出由感測器 registry 自行產生）；
 - `test_restore_jobs.py` 另含感測器樹驗證與整盤測試（傳入 `mkapfs.py` 時 7 項全跑）。
+- 已知完整方案與實機證據見 [sensors/README.md](../sensors/README.md)；實機已於 `c2-sensor-run3` 60 s 通過（三感測器 SUID count=1 且資料流正常），見 [c2-sensor-success.md](../sensors/evidence/20261224/c2-sensor-success.md)。
 
 
 然后用 `persist-var/scripts/build_payload.py --ramdisk ramdisk-services.apfs …` 组装载荷，其余启动步骤不变。

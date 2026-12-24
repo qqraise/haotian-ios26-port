@@ -206,9 +206,14 @@ class RestoreTest(unittest.TestCase):
         }.items():
             self.assertEqual(files[f"/fw/{rel}"][1].contents(), data)
         skeleton = files["/etc/var.skel"][1].contents().decode()
-        self.assertIn("/private/var/annibale/vendor/etc/sensors/config", skeleton)
-        self.assertIn("/private/var/annibale/odm/etc/sensors/config", skeleton)
-        self.assertIn("/private/var/annibale/persist/sensors/registry/registry", skeleton)
+        self.assertIn("l\t/annibale/fw/vendor\t/private/var/annibale/vendor", skeleton)
+        self.assertIn("l\t/annibale/fw/odm\t/private/var/annibale/odm", skeleton)
+        self.assertIn("d\t755\t0\t0\t/private/var/annibale/persist/sensors/registry/registry", skeleton)
+        self.assertIn("f\t644\t0\t0\t/private/var/annibale/persist/sensors/acc_caldata.txt"
+                      "\t/fw/mnt/vendor/persist/sensors/acc_caldata.txt", skeleton)
+        report_lines = skeleton.splitlines()
+        self.assertEqual(len(report_lines), len(set(report_lines)))
+        self.assertIn("l\tlocal\t/private/var/x", report_lines)
 
     def test_whole_ramdisk(self):
         if MKAPFS is None:
